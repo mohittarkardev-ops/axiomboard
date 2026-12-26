@@ -1,0 +1,48 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.font-hand {
+  font-family: var(--font-caveat), "Comic Sans MS", cursive;
+}
+
+.font-mono-code {
+  font-family: var(--font-jetbrains), ui-monospace, monospace;
+}
+
+/* KaTeX clean scaling inside interactive board */
+.katex-board-block .katex-display {
+  margin: 0 !important;
+}
+
+/* Custom sleek scrollbars for inspector panels */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.55);
+}
