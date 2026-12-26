@@ -41,7 +41,7 @@ export const MathToolkitDock: React.FC = () => {
     );
 
   const btnCls = (active: boolean) =>
-    `w-8 h-8 xl:w-9 xl:h-9 rounded-xl transition-all duration-150 flex items-center justify-center ${
+    `w-7 h-7 sm:w-8 sm:h-8 xl:w-9 xl:h-9 rounded-xl transition-all duration-150 flex items-center justify-center touch-manipulation ${
       active
         ? "bg-[#0F5C3A] text-white -translate-y-0.5 shadow-[0_6px_14px_-3px_rgba(15,92,58,0.45)]"
         : isDark
@@ -51,7 +51,7 @@ export const MathToolkitDock: React.FC = () => {
 
   return (
     <div
-      className={`pointer-events-auto relative flex items-center gap-0.5 xl:gap-1 px-1.5 xl:px-2 py-1.5 rounded-2xl border backdrop-blur-md shrink-0 ${surfaceCls}`}
+      className={`pointer-events-auto relative flex items-center gap-0.5 xl:gap-1 px-1 sm:px-1.5 xl:px-2 py-1 sm:py-1.5 rounded-2xl border backdrop-blur-md max-w-[calc(100vw-16px)] shrink-0 ${surfaceCls}`}
     >
       <button
         type="button"

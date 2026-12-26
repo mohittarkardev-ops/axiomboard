@@ -117,7 +117,7 @@ export const PdfImportModal: React.FC<PdfImportModalProps> = ({
         }
       }}
     >
-      <div className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden flex flex-col max-h-[88vh] text-slate-900">
+      <div className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden flex flex-col max-h-[88dvh] text-slate-900">
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center gap-2 font-semibold text-sm">
             <FileText className="w-4 h-4 text-amber-500" />

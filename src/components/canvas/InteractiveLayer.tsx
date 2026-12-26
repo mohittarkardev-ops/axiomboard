@@ -119,7 +119,11 @@ export const InteractiveLayer: React.FC<InteractiveLayerProps> = ({
       </div>
 
       {/* SVG Selection Handles & Marquee Layer (world-transformed) */}
-      <svg className="pointer-events-none fixed inset-0 w-full h-full">
+      <svg
+        className="pointer-events-none fixed inset-0 w-full h-full"
+        style={{ touchAction: "none" }}
+        onContextMenu={(e) => e.preventDefault()}
+      >
         <g
           transform={`translate(${viewport.x}, ${viewport.y}) scale(${viewport.zoom})`}
         >

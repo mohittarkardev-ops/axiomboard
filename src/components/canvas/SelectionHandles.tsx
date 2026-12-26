@@ -96,8 +96,11 @@ export const SelectionHandles: React.FC<SelectionHandlesProps> = ({
             strokeWidth={strokeW}
           />
           <g
-            style={{ cursor: "grab", pointerEvents: "auto" }}
-            onPointerDown={(e) => onStartHandle(e, "rotate")}
+            style={{ cursor: "grab", pointerEvents: "auto", touchAction: "none" }}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              onStartHandle(e, "rotate");
+            }}
           >
             <circle
               cx={cx}
@@ -129,8 +132,11 @@ export const SelectionHandles: React.FC<SelectionHandlesProps> = ({
             strokeWidth={strokeW}
           />
           <g
-            style={{ cursor: "grab", pointerEvents: "auto" }}
-            onPointerDown={(e) => onStartHandle(e, "orbit3d")}
+            style={{ cursor: "grab", pointerEvents: "auto", touchAction: "none" }}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              onStartHandle(e, "orbit3d");
+            }}
           >
             <circle
               cx={cx}
@@ -164,8 +170,11 @@ export const SelectionHandles: React.FC<SelectionHandlesProps> = ({
       {handles.map((h) => (
         <g
           key={h.kind}
-          style={{ cursor: h.cursor, pointerEvents: "auto" }}
-          onPointerDown={(e) => onStartHandle(e, h.kind)}
+          style={{ cursor: h.cursor, pointerEvents: "auto", touchAction: "none" }}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            onStartHandle(e, h.kind);
+          }}
         >
           <rect
             x={h.x - hitHalf}

@@ -238,6 +238,8 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
   const previewCanvasRef = useRef<HTMLCanvasElement>(null);
   const interactionRef = useRef<InteractionMode>({ kind: "none" });
   const activePointersRef = useRef<Map<number, Point>>(new Map());
+  const activePointerIdRef = useRef<number | null>(null);
+  const activePointerTypeRef = useRef<string>("");
   const wheelPinchRef = useRef<{
     timer: ReturnType<typeof setTimeout> | null;
     snapshotBefore: BoardElement[] | null;
@@ -246,30 +248,63 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
   const laserPointsRef = useRef<LaserPoint[]>([]);
   const [previewElement, setPreviewElement] = useState<BoardElement | null>(null);
   const [marqueeBox, setMarqueeBox] = useState<BoundingBox | null>(null);
+  const marqueeBoxRef = useRef<BoundingBox | null>(null);
   const [renderTick, setRenderTick] = useState(0);
+
+  const windowMoveHandlerRef = useRef<(e: PointerEvent) => void>(() => {});
+  const windowUpHandlerRef = useRef<(e: PointerEvent) => void>(() => {});
+  const windowCancelHandlerRef = useRef<(e: PointerEvent) => void>(() => {});
+
+  const getCanvasPoint = useCallback(
+    (clientX: number, clientY: number): Point => {
+      const canvas = canvasRef.current;
+      if (!canvas) return { x: clientX, y: clientY };
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: clientX - rect.left,
+        y: clientY - rect.top,
+      };
+    },
+    []
+  );
+
+  const detachWindowDrag = useCallback(() => {
+    window.removeEventListener("pointermove", windowMoveHandlerRef.current);
+    window.removeEventListener("pointerup", windowUpHandlerRef.current);
+    window.removeEventListener("pointercancel", windowCancelHandlerRef.current);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      detachWindowDrag();
+    };
+  }, [detachWindowDrag]);
 
   const scheduleRedraw = useCallback(() => {
     setRenderTick((t) => t + 1);
   }, []);
 
-  // Main Committed Canvas Render Effect (coalesced per animation frame)
+  // Main Committed Canvas Render Effect (exact CSS rect + DPR ratio)
   useEffect(() => {
     const rafId = requestAnimationFrame(() => {
       const canvas = canvasRef.current;
       if (!canvas) return;
       const dpr = window.devicePixelRatio || 1;
-      const width = window.innerWidth;
-      const height = window.innerHeight;
+      const rect = canvas.getBoundingClientRect();
+      const width = Math.max(1, rect.width || window.innerWidth);
+      const height = Math.max(1, rect.height || window.innerHeight);
+      const targetW = Math.max(1, Math.round(width * dpr));
+      const targetH = Math.max(1, Math.round(height * dpr));
 
-      if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
-        canvas.width = Math.floor(width * dpr);
-        canvas.height = Math.floor(height * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
       }
 
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
 
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
       renderScene(ctx, {
         width,
         height,
@@ -282,30 +317,44 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     return () => cancelAnimationFrame(rafId);
   }, [doc, editingElementId, renderTick, scheduleRedraw]);
 
-  // Lightweight Active Preview Canvas (draws live stroke/line/shape without re-rendering committed scene)
+  // Lightweight Active Preview Canvas (matches exact canvas rect + DPR ratio)
   useEffect(() => {
     const canvas = previewCanvasRef.current;
+    const baseCanvas = canvasRef.current;
     if (!canvas) return;
     const dpr = window.devicePixelRatio || 1;
-    const width = window.innerWidth;
-    const height = window.innerHeight;
+    const rect = (baseCanvas ?? canvas).getBoundingClientRect();
+    const width = Math.max(1, rect.width || window.innerWidth);
+    const height = Math.max(1, rect.height || window.innerHeight);
+    const targetW = Math.max(1, Math.round(width * dpr));
+    const targetH = Math.max(1, Math.round(height * dpr));
 
-    if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
     }
 
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
     renderPreviewElement(ctx, width, height, doc.viewport, previewElement);
   }, [previewElement, doc.viewport, renderTick]);
 
-  // Resize listener
+  // ResizeObserver + window/visualViewport resize listener for responsive redraws
   useEffect(() => {
     const onResize = () => scheduleRedraw();
     window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    window.visualViewport?.addEventListener("resize", onResize);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && canvasRef.current) {
+      ro = new ResizeObserver(() => scheduleRedraw());
+      ro.observe(canvasRef.current);
+    }
+    return () => {
+      window.removeEventListener("resize", onResize);
+      window.visualViewport?.removeEventListener("resize", onResize);
+      ro?.disconnect();
+    };
   }, [scheduleRedraw]);
 
   // Smooth auto-spin loop when any 3D shape on canvas has autoRotate enabled
@@ -529,10 +578,25 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     };
   };
 
+  const beginSinglePointerDrag = (
+    pointerId: number,
+    pointerType: string,
+    captureEl?: Element | null
+  ) => {
+    activePointerIdRef.current = pointerId;
+    activePointerTypeRef.current = pointerType;
+    safeSetPointerCapture(captureEl, pointerId);
+    detachWindowDrag();
+    window.addEventListener("pointermove", windowMoveHandlerRef.current);
+    window.addEventListener("pointerup", windowUpHandlerRef.current);
+    window.addEventListener("pointercancel", windowCancelHandlerRef.current);
+  };
+
   const startMoveSelected = (
     e: React.PointerEvent,
     idsToMove: string[],
-    worldPt: Point
+    worldPt: Point,
+    captureTarget?: Element | null
   ) => {
     const initialPositions = new Map<string, { x: number; y: number }>();
     for (const el of doc.elements) {
@@ -546,7 +610,11 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
       snapshotBefore: doc.elements,
       initialPositions,
     };
-    safeSetPointerCapture(canvasRef.current, e.pointerId);
+    beginSinglePointerDrag(
+      e.pointerId,
+      e.pointerType,
+      captureTarget ?? e.currentTarget
+    );
   };
 
   const handleSelectDomElementPointerDown = (
@@ -561,6 +629,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
       return;
     }
     e.stopPropagation();
+    e.preventDefault();
 
     if (activeTool === "eraser") {
       commitElementsSnapshot(doc.elements);
@@ -587,10 +656,8 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
       return;
     }
 
-    const worldPt = screenToWorld(
-      { x: e.clientX, y: e.clientY },
-      doc.viewport
-    );
+    const screenPt = getCanvasPoint(e.clientX, e.clientY);
+    const worldPt = screenToWorld(screenPt, doc.viewport);
 
     let nextSelected = selectedIds;
     if (e.shiftKey) {
@@ -601,7 +668,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
       nextSelected = [el.id];
     }
     setSelectedIds(nextSelected);
-    startMoveSelected(e, nextSelected, worldPt);
+    startMoveSelected(e, nextSelected, worldPt, e.currentTarget);
   };
 
   const handleStartHandle = (e: React.PointerEvent, handle: ResizeHandleKind) => {
@@ -609,10 +676,9 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     const target = doc.elements.find((el) => el.id === selectedIds[0]);
     if (!target || target.locked) return;
     e.stopPropagation();
-    const worldPt = screenToWorld(
-      { x: e.clientX, y: e.clientY },
-      doc.viewport
-    );
+    e.preventDefault();
+    const screenPt = getCanvasPoint(e.clientX, e.clientY);
+    const worldPt = screenToWorld(screenPt, doc.viewport);
     interactionRef.current = {
       kind: "transform",
       handle,
@@ -621,22 +687,37 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
       origBounds: getElementBounds(target),
       snapshotBefore: doc.elements,
       startWorld: worldPt,
-      startClientX: e.clientX,
-      startClientY: e.clientY,
+      startClientX: screenPt.x,
+      startClientY: screenPt.y,
     };
-    safeSetPointerCapture(canvasRef.current, e.pointerId);
+    beginSinglePointerDrag(e.pointerId, e.pointerType, e.currentTarget);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     setEditingElementId(null);
 
+    // Palm rejection: while an active pen stylus stroke/drag is underway, ignore stray touch contacts
+    if (
+      activePointerIdRef.current !== null &&
+      activePointerTypeRef.current === "pen" &&
+      e.pointerType === "touch"
+    ) {
+      return;
+    }
+
+    const screenPt = getCanvasPoint(e.clientX, e.clientY);
+
     if (e.pointerType === "touch") {
-      activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      activePointersRef.current.set(e.pointerId, screenPt);
       safeSetPointerCapture(e.currentTarget, e.pointerId);
 
       // Two-finger pinch gesture: resize selected objects if pinching on selection, else zoom/pan canvas
       if (activePointersRef.current.size === 2) {
+        activePointerIdRef.current = null;
+        activePointerTypeRef.current = "";
+        detachWindowDrag();
         setPreviewElement(null);
+        marqueeBoxRef.current = null;
         setMarqueeBox(null);
         const pts = Array.from(activePointersRef.current.values());
         const startDist = Math.max(
@@ -692,23 +773,22 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     }
 
     if (e.button === 1 || spaceDownRef.current || activeTool === "pan") {
-      safeSetPointerCapture(e.currentTarget, e.pointerId);
+      e.preventDefault();
       interactionRef.current = {
         kind: "pan",
-        startClientX: e.clientX,
-        startClientY: e.clientY,
+        startClientX: screenPt.x,
+        startClientY: screenPt.y,
         origVx: doc.viewport.x,
         origVy: doc.viewport.y,
       };
+      beginSinglePointerDrag(e.pointerId, e.pointerType, e.currentTarget);
       return;
     }
 
-    if (e.button !== 0) return;
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    if (e.pointerType !== "mouse") e.preventDefault();
 
-    const rawWorld = screenToWorld(
-      { x: e.clientX, y: e.clientY },
-      doc.viewport
-    );
+    const rawWorld = screenToWorld(screenPt, doc.viewport);
     if (useBoardStore.getState().slidesSidebarOpen) {
       const clickedEl = doc.elements.some((el) =>
         hitTestElement(el, rawWorld, doc.viewport.zoom)
@@ -721,22 +801,21 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     const gridSize = doc.settings.gridSize;
 
     if (activeTool === "laser") {
-      safeSetPointerCapture(e.currentTarget, e.pointerId);
       interactionRef.current = {
         kind: "laser",
-        startClientX: e.clientX,
-        startClientY: e.clientY,
+        startClientX: screenPt.x,
+        startClientY: screenPt.y,
       };
       laserPointsRef.current.push({
-        x: e.clientX,
-        y: e.clientY,
+        x: screenPt.x,
+        y: screenPt.y,
         t: performance.now(),
       });
+      beginSinglePointerDrag(e.pointerId, e.pointerType, e.currentTarget);
       return;
     }
 
     if (activeTool === "pen" || activeTool === "highlighter") {
-      safeSetPointerCapture(e.currentTarget, e.pointerId);
       const { point: snapped } = snapPointToRuler(
         rawWorld,
         ruler,
@@ -751,11 +830,11 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
         isHighlighter: activeTool === "highlighter",
       };
       setPreviewElement(buildStrokePreview(pts, activeTool === "highlighter"));
+      beginSinglePointerDrag(e.pointerId, e.pointerType, e.currentTarget);
       return;
     }
 
     if (activeTool === "line" || activeTool === "arrow") {
-      safeSetPointerCapture(e.currentTarget, e.pointerId);
       const { point: rulerPt, snapped } = snapPointToRuler(
         rawWorld,
         ruler,
@@ -774,11 +853,11 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
         isArrow: activeTool === "arrow",
       };
       setPreviewElement(buildLinePreview(start, start, activeTool === "arrow"));
+      beginSinglePointerDrag(e.pointerId, e.pointerType, e.currentTarget);
       return;
     }
 
     if (activeTool === "shape") {
-      safeSetPointerCapture(e.currentTarget, e.pointerId);
       const start = {
         x: snapValue(rawWorld.x, gridSize, gridSnap),
         y: snapValue(rawWorld.y, gridSize, gridSnap),
@@ -790,6 +869,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
         shiftKey: e.shiftKey,
       };
       setPreviewElement(buildShapePreview(start, start, e.shiftKey));
+      beginSinglePointerDrag(e.pointerId, e.pointerType, e.currentTarget);
       return;
     }
 
@@ -840,7 +920,6 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     }
 
     if (activeTool === "eraser") {
-      safeSetPointerCapture(e.currentTarget, e.pointerId);
       const snapshotBefore = doc.elements;
       const hit = [...doc.elements]
         .reverse()
@@ -854,9 +933,10 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
         kind: "erase",
         snapshotBefore,
         erasedIds,
-        startClientX: e.clientX,
-        startClientY: e.clientY,
+        startClientX: screenPt.x,
+        startClientY: screenPt.y,
       };
+      beginSinglePointerDrag(e.pointerId, e.pointerType, e.currentTarget);
       return;
     }
 
@@ -911,10 +991,10 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
           origBounds: getElementBounds(hit),
           snapshotBefore: doc.elements,
           startWorld: rawWorld,
-          startClientX: e.clientX,
-          startClientY: e.clientY,
+          startClientX: screenPt.x,
+          startClientY: screenPt.y,
         };
-        safeSetPointerCapture(e.currentTarget, e.pointerId);
+        beginSinglePointerDrag(e.pointerId, e.pointerType, e.currentTarget);
         return;
       }
       let nextSelected = selectedIds;
@@ -926,16 +1006,15 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
         nextSelected = [hit.id];
       }
       setSelectedIds(nextSelected);
-      startMoveSelected(e, nextSelected, rawWorld);
+      startMoveSelected(e, nextSelected, rawWorld, e.currentTarget);
     } else {
       setSelectedIds([]);
-      safeSetPointerCapture(e.currentTarget, e.pointerId);
       interactionRef.current = {
         kind: "marquee",
         start: rawWorld,
         current: rawWorld,
       };
-      setMarqueeBox({
+      const emptyBox = {
         x: rawWorld.x,
         y: rawWorld.y,
         width: 0,
@@ -944,93 +1023,51 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
         minY: rawWorld.y,
         maxX: rawWorld.x,
         maxY: rawWorld.y,
-      });
+      };
+      marqueeBoxRef.current = emptyBox;
+      setMarqueeBox(emptyBox);
+      beginSinglePointerDrag(e.pointerId, e.pointerType, e.currentTarget);
     }
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.pointerType === "touch" && activePointersRef.current.has(e.pointerId)) {
-      activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      const mode = interactionRef.current;
-      if (
-        activePointersRef.current.size === 2 &&
-        (mode.kind === "pinch-zoom" || mode.kind === "pinch-resize")
-      ) {
-        const pts = Array.from(activePointersRef.current.values());
-        const curDist = Math.max(
-          8,
-          Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)
-        );
-        const curMidScreen = {
-          x: (pts[0].x + pts[1].x) / 2,
-          y: (pts[0].y + pts[1].y) / 2,
-        };
-        const scale = curDist / mode.startDist;
-
-        if (mode.kind === "pinch-zoom") {
-          const nextZoom = Math.min(8, Math.max(0.1, mode.origZoom * scale));
-          setViewport({
-            x: curMidScreen.x - mode.startMidWorld.x * nextZoom,
-            y: curMidScreen.y - mode.startMidWorld.y * nextZoom,
-            zoom: nextZoom,
-          });
-        } else {
-          const curMidWorld = screenToWorld(curMidScreen, doc.viewport);
-          const shiftWorld = {
-            x: curMidWorld.x - mode.startMidWorld.x,
-            y: curMidWorld.y - mode.startMidWorld.y,
-          };
-          setElementsDirect(
-            doc.elements.map((el) => {
-              const orig = mode.origSelected.get(el.id);
-              return orig
-                ? scaleElementAroundAnchor(
-                    orig,
-                    scale,
-                    mode.startMidWorld,
-                    shiftWorld
-                  )
-                : el;
-            })
-          );
-        }
-        return;
-      }
+  const processSinglePointerMove = (e: {
+    clientX: number;
+    clientY: number;
+    pointerId: number;
+    pointerType: string;
+    pressure: number;
+    shiftKey: boolean;
+  }) => {
+    if (
+      activePointerIdRef.current !== null &&
+      e.pointerId !== activePointerIdRef.current
+    ) {
+      return;
     }
 
-    if (activeTool === "laser" && e.buttons === 1) {
+    const screenPt = getCanvasPoint(e.clientX, e.clientY);
+    const mode = interactionRef.current;
+    if (mode.kind === "none") return;
+
+    if (mode.kind === "laser") {
       laserPointsRef.current.push({
-        x: e.clientX,
-        y: e.clientY,
+        x: screenPt.x,
+        y: screenPt.y,
         t: performance.now(),
       });
       return;
     }
 
-    const mode = interactionRef.current;
-    if (mode.kind === "none") return;
-
     if (mode.kind === "pan") {
       setViewport({
         ...doc.viewport,
-        x: mode.origVx + (e.clientX - mode.startClientX),
-        y: mode.origVy + (e.clientY - mode.startClientY),
+        x: mode.origVx + (screenPt.x - mode.startClientX),
+        y: mode.origVy + (screenPt.y - mode.startClientY),
       });
       return;
     }
 
-    const rawWorld = screenToWorld(
-      { x: e.clientX, y: e.clientY },
-      doc.viewport
-    );
-    if (useBoardStore.getState().slidesSidebarOpen) {
-      const clickedEl = doc.elements.some((el) =>
-        hitTestElement(el, rawWorld, doc.viewport.zoom)
-      );
-      if (!clickedEl) {
-        setSlidesSidebarOpen(false);
-      }
-    }
+    const rawWorld = screenToWorld(screenPt, doc.viewport);
 
     if (mode.kind === "draw-stroke") {
       const { point: snapped } = snapPointToRuler(
@@ -1139,7 +1176,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
       const y = Math.min(mode.start.y, rawWorld.y);
       const w = Math.abs(rawWorld.x - mode.start.x);
       const h = Math.abs(rawWorld.y - mode.start.y);
-      setMarqueeBox({
+      const box = {
         x,
         y,
         width: w,
@@ -1148,15 +1185,17 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
         minY: y,
         maxX: x + w,
         maxY: y + h,
-      });
+      };
+      marqueeBoxRef.current = box;
+      setMarqueeBox(box);
       return;
     }
 
     if (mode.kind === "transform") {
       const { handle, elementId, origEl, origBounds } = mode;
       if (handle === "orbit3d" && origEl.type === "model3d") {
-        const dx = e.clientX - mode.startClientX;
-        const dy = e.clientY - mode.startClientY;
+        const dx = screenPt.x - mode.startClientX;
+        const dy = screenPt.y - mode.startClientY;
         const nextYaw = origEl.yaw + dx * 0.014;
         const nextPitch = Math.max(
           -Math.PI / 2 + 0.05,
@@ -1333,60 +1372,62 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     }
   };
 
-  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.pointerType === "touch") {
-      activePointersRef.current.delete(e.pointerId);
-    }
-
-    const mode = interactionRef.current;
+  const finalizeSinglePointerDrag = (
+    e: {
+      clientX: number;
+      clientY: number;
+      pointerId: number;
+      pointerType: string;
+    },
+    isCancel = false
+  ) => {
     if (
-      (mode.kind === "pinch-resize" || mode.kind === "pinch-zoom") &&
-      activePointersRef.current.size >= 2
+      activePointerIdRef.current !== null &&
+      e.pointerId !== activePointerIdRef.current
     ) {
       return;
     }
-    interactionRef.current = { kind: "none" };
-    safeReleasePointerCapture(e.currentTarget, e.pointerId);
 
-    if (mode.kind === "pinch-resize") {
-      commitElementsSnapshot(mode.snapshotBefore);
-      return;
-    }
-    if (mode.kind === "pinch-zoom") {
-      return;
-    }
+    const screenPt = getCanvasPoint(e.clientX, e.clientY);
+    const mode = interactionRef.current;
+    interactionRef.current = { kind: "none" };
+    activePointerIdRef.current = null;
+    activePointerTypeRef.current = "";
+    detachWindowDrag();
+    safeReleasePointerCapture(canvasRef.current, e.pointerId);
 
     if (mode.kind === "pan") {
-      const moved = Math.hypot(
-        e.clientX - mode.startClientX,
-        e.clientY - mode.startClientY
-      );
-      if (moved < 6 && !spaceDownRef.current && activeTool === "pan") {
-        setSelectedIds([]);
-        setActiveTool("select");
-        if (useBoardStore.getState().slidesSidebarOpen) {
-          setSlidesSidebarOpen(false);
+      if (!isCancel) {
+        const moved = Math.hypot(
+          screenPt.x - mode.startClientX,
+          screenPt.y - mode.startClientY
+        );
+        if (moved < 6 && !spaceDownRef.current && activeTool === "pan") {
+          setSelectedIds([]);
+          setActiveTool("select");
+          if (useBoardStore.getState().slidesSidebarOpen) {
+            setSlidesSidebarOpen(false);
+          }
         }
       }
       return;
     }
 
     if (mode.kind === "laser") {
-      const moved = Math.hypot(
-        e.clientX - mode.startClientX,
-        e.clientY - mode.startClientY
-      );
-      if (moved < 6 && !presentMode) {
-        const rawWorld = screenToWorld(
-          { x: e.clientX, y: e.clientY },
-          doc.viewport
+      if (!isCancel) {
+        const moved = Math.hypot(
+          screenPt.x - mode.startClientX,
+          screenPt.y - mode.startClientY
         );
-        const hit = doc.elements.some((el) =>
-          hitTestElement(el, rawWorld, doc.viewport.zoom)
-        );
-        if (!hit) {
-          setSelectedIds([]);
-          setActiveTool("select");
+        if (moved < 6 && !presentMode) {
+          const rawWorld = screenToWorld(screenPt, doc.viewport);
+          const hit = doc.elements.some((el) =>
+            hitTestElement(el, rawWorld, doc.viewport.zoom)
+          );
+          if (!hit) {
+            setSelectedIds([]);
+            setActiveTool("select");
+          }
         }
       }
       return;
@@ -1419,7 +1460,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
         };
         addElement(finalEl, true);
         setSelectedIds([finalEl.id]);
-      } else {
+      } else if (!isCancel) {
         setSelectedIds([]);
         setActiveTool("select");
       }
@@ -1439,7 +1480,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
         addElement(finalEl, true);
         setSelectedIds([finalEl.id]);
         setActiveTool("select");
-      } else {
+      } else if (!isCancel) {
         setSelectedIds([]);
         setActiveTool("select");
       }
@@ -1450,9 +1491,10 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
       if (mode.erasedIds.size > 0) {
         commitElementsSnapshot(mode.snapshotBefore);
       } else if (
+        !isCancel &&
         Math.hypot(
-          e.clientX - mode.startClientX,
-          e.clientY - mode.startClientY
+          screenPt.x - mode.startClientX,
+          screenPt.y - mode.startClientY
         ) < 6
       ) {
         setSelectedIds([]);
@@ -1467,9 +1509,10 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     }
 
     if (mode.kind === "marquee") {
-      const box = marqueeBox;
+      const box = marqueeBoxRef.current;
+      marqueeBoxRef.current = null;
       setMarqueeBox(null);
-      if (box && box.width > 4 && box.height > 4) {
+      if (!isCancel && box && box.width > 4 && box.height > 4) {
         const hits = doc.elements
           .filter((el) => boxesIntersect(getRotatedBoundingBox(el), box))
           .map((el) => el.id);
@@ -1478,9 +1521,97 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     }
   };
 
+  windowMoveHandlerRef.current = (ev: PointerEvent) => {
+    processSinglePointerMove(ev);
+  };
+  windowUpHandlerRef.current = (ev: PointerEvent) => {
+    finalizeSinglePointerDrag(ev, false);
+  };
+  windowCancelHandlerRef.current = (ev: PointerEvent) => {
+    finalizeSinglePointerDrag(ev, true);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerId === activePointerIdRef.current) return;
+
+    if (e.pointerType === "touch" && activePointersRef.current.has(e.pointerId)) {
+      activePointersRef.current.set(
+        e.pointerId,
+        getCanvasPoint(e.clientX, e.clientY)
+      );
+      const mode = interactionRef.current;
+      if (
+        activePointersRef.current.size === 2 &&
+        (mode.kind === "pinch-zoom" || mode.kind === "pinch-resize")
+      ) {
+        const pts = Array.from(activePointersRef.current.values());
+        const curDist = Math.max(
+          8,
+          Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)
+        );
+        const curMidScreen = {
+          x: (pts[0].x + pts[1].x) / 2,
+          y: (pts[0].y + pts[1].y) / 2,
+        };
+        const scale = curDist / mode.startDist;
+
+        if (mode.kind === "pinch-zoom") {
+          const nextZoom = Math.min(8, Math.max(0.1, mode.origZoom * scale));
+          setViewport({
+            x: curMidScreen.x - mode.startMidWorld.x * nextZoom,
+            y: curMidScreen.y - mode.startMidWorld.y * nextZoom,
+            zoom: nextZoom,
+          });
+        } else {
+          const curMidWorld = screenToWorld(curMidScreen, doc.viewport);
+          const shiftWorld = {
+            x: curMidWorld.x - mode.startMidWorld.x,
+            y: curMidWorld.y - mode.startMidWorld.y,
+          };
+          setElementsDirect(
+            doc.elements.map((el) => {
+              const orig = mode.origSelected.get(el.id);
+              return orig
+                ? scaleElementAroundAnchor(
+                    orig,
+                    scale,
+                    mode.startMidWorld,
+                    shiftWorld
+                  )
+                : el;
+            })
+          );
+        }
+      }
+    }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === "touch") {
+      activePointersRef.current.delete(e.pointerId);
+    }
+
+    if (e.pointerId === activePointerIdRef.current) {
+      finalizeSinglePointerDrag(e, false);
+      return;
+    }
+
+    const mode = interactionRef.current;
+    if (
+      (mode.kind === "pinch-resize" || mode.kind === "pinch-zoom") &&
+      activePointersRef.current.size < 2
+    ) {
+      interactionRef.current = { kind: "none" };
+      safeReleasePointerCapture(e.currentTarget, e.pointerId);
+      if (mode.kind === "pinch-resize") {
+        commitElementsSnapshot(mode.snapshotBefore);
+      }
+    }
+  };
+
   const handleDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rawWorld = screenToWorld(
-      { x: e.clientX, y: e.clientY },
+      getCanvasPoint(e.clientX, e.clientY),
       doc.viewport
     );
     if (useBoardStore.getState().slidesSidebarOpen) {
@@ -1502,10 +1633,21 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
   };
 
   const handlePointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    activePointersRef.current.delete(e.pointerId);
+    if (e.pointerType === "touch") {
+      activePointersRef.current.delete(e.pointerId);
+    }
+    if (e.pointerId === activePointerIdRef.current) {
+      finalizeSinglePointerDrag(e, true);
+      return;
+    }
     if (activePointersRef.current.size < 2) {
+      const mode = interactionRef.current;
       interactionRef.current = { kind: "none" };
+      if (mode.kind === "pinch-resize") {
+        commitElementsSnapshot(mode.snapshotBefore);
+      }
       setPreviewElement(null);
+      marqueeBoxRef.current = null;
       setMarqueeBox(null);
     }
   };
@@ -1514,10 +1656,8 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault();
       const factor = Math.min(1.35, Math.max(0.75, Math.exp(-e.deltaY * 0.01)));
-      const rawWorld = screenToWorld(
-        { x: e.clientX, y: e.clientY },
-        doc.viewport
-      );
+      const screenPt = getCanvasPoint(e.clientX, e.clientY);
+      const rawWorld = screenToWorld(screenPt, doc.viewport);
 
       // Trackpad pinch directly over selected object(s) resizes them cleanly around cursor
       if (selectedIds.length > 0) {
@@ -1557,7 +1697,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
         }
       }
 
-      zoomAt({ x: e.clientX, y: e.clientY }, doc.viewport.zoom * factor);
+      zoomAt(screenPt, doc.viewport.zoom * factor);
       return;
     }
     if (e.shiftKey) {
@@ -1608,7 +1748,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
         const img = new Image();
         img.onload = () => {
           const dropWorld = screenToWorld(
-            { x: e.clientX, y: e.clientY },
+            getCanvasPoint(e.clientX, e.clientY),
             doc.viewport
           );
           const maxW = 540;
@@ -1657,9 +1797,10 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
 
   return (
     <div
-      className="relative w-full h-screen overflow-hidden"
+      className="fixed inset-0 w-full h-dvh overflow-hidden"
       onDragOver={(e) => e.preventDefault()}
       onDrop={handleDrop}
+      onContextMenu={(e) => e.preventDefault()}
     >
       <canvas
         ref={canvasRef}
@@ -1668,12 +1809,14 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerCancel}
         onDoubleClick={handleDoubleClick}
+        onContextMenu={(e) => e.preventDefault()}
+        style={{ touchAction: "none" }}
         className={`block w-full h-full touch-none ${cursorClass}`}
       />
 
       <canvas
         ref={previewCanvasRef}
-        className="pointer-events-none fixed inset-0 w-full h-full"
+        className="pointer-events-none absolute inset-0 w-full h-full"
       />
 
       <InteractiveLayer

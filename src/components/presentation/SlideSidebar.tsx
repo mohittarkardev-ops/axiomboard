@@ -68,7 +68,7 @@ export const SlideSidebar: React.FC = () => {
   return (
     <aside
       aria-label="Slide Preview Sidebar"
-      className={`fixed left-3 top-16 bottom-18 z-20 w-64 rounded-2xl border backdrop-blur-md flex flex-col overflow-hidden ${surfaceCls}`}
+      className={`fixed left-2 sm:left-3 top-14 sm:top-16 bottom-44 sm:bottom-24 lg:bottom-18 z-20 w-56 sm:w-64 rounded-2xl border backdrop-blur-md flex flex-col overflow-hidden ${surfaceCls}`}
     >
         {/* Header */}
         <div

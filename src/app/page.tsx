@@ -87,7 +87,7 @@ export default function HomePage() {
   }, [ready, saveBoard]);
 
   return (
-    <main className="relative w-screen h-screen overflow-hidden bg-slate-50">
+    <main className="fixed inset-0 w-screen h-dvh overflow-hidden bg-slate-50">
       {!ready ? (
         <div className="w-full h-full flex items-center justify-center text-xs font-medium text-slate-500">
           Loading AxiomBoard...
@@ -113,17 +113,23 @@ export default function HomePage() {
           <SlideSidebar />
           <PropertyInspector />
 
-          <div className="pointer-events-none fixed bottom-3 inset-x-3 z-30 flex items-center justify-between gap-2">
-            <BottomControls />
-            <TopToolbar
-              renderBottomDockOnly
-              onOpenBoards={() => setBoardsOpen(true)}
-              onOpenPdfImport={() => {
-                setDroppedPdf(null);
-                setPdfModalOpen(true);
-              }}
-            />
-            <MathToolkitDock />
+          <div className="pointer-events-none fixed bottom-2 sm:bottom-3 inset-x-2 sm:inset-x-3 z-30 flex flex-wrap items-center justify-center gap-1.5 lg:flex-nowrap lg:justify-between lg:gap-2">
+            <div className="order-1 lg:order-1 pointer-events-none">
+              <BottomControls />
+            </div>
+            <div className="order-3 lg:order-2 basis-full lg:basis-auto flex justify-center pointer-events-none">
+              <TopToolbar
+                renderBottomDockOnly
+                onOpenBoards={() => setBoardsOpen(true)}
+                onOpenPdfImport={() => {
+                  setDroppedPdf(null);
+                  setPdfModalOpen(true);
+                }}
+              />
+            </div>
+            <div className="order-2 lg:order-3 pointer-events-none">
+              <MathToolkitDock />
+            </div>
           </div>
 
           <ScratchpadCalculator />

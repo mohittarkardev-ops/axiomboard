@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Compass, Magnet, PenLine, RotateCw, X } from "lucide-react";
 import { generateId, randomSeed, snapAngle, worldToScreen } from "@/engine/geometry";
 import { LineElement, ShapeElement } from "@/engine/types";
@@ -24,6 +24,7 @@ export const VirtualInstruments: React.FC = () => {
   const [protractorRayDeg, setProtractorRayDeg] = useState(45);
 
   const dragModeRef = useRef<{
+    pointerId: number;
     instrument: "ruler" | "protractor" | "compass";
     mode: "move" | "rotate" | "radius" | "ray";
     startClientX: number;
@@ -34,13 +35,35 @@ export const VirtualInstruments: React.FC = () => {
     origRadius: number;
   } | null>(null);
 
+  const windowMoveRef = useRef<(e: PointerEvent) => void>(() => {});
+  const windowEndRef = useRef<(e: PointerEvent) => void>(() => {});
+
+  const detachWindowListeners = () => {
+    window.removeEventListener("pointermove", windowMoveRef.current);
+    window.removeEventListener("pointerup", windowEndRef.current);
+    window.removeEventListener("pointercancel", windowEndRef.current);
+  };
+
+  useEffect(() => {
+    return () => {
+      window.removeEventListener("pointermove", windowMoveRef.current);
+      window.removeEventListener("pointerup", windowEndRef.current);
+      window.removeEventListener("pointercancel", windowEndRef.current);
+    };
+  }, []);
+
   const startDrag = (
     e: React.PointerEvent,
     instrument: "ruler" | "protractor" | "compass",
     mode: "move" | "rotate" | "radius" | "ray"
   ) => {
     e.stopPropagation();
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    e.preventDefault();
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic capture failures
+    }
     const state =
       instrument === "ruler"
         ? { x: ruler.x, y: ruler.y, angle: ruler.angle, radius: 0 }
@@ -49,6 +72,7 @@ export const VirtualInstruments: React.FC = () => {
           : { x: compass.x, y: compass.y, angle: compass.angle, radius: compass.radius };
 
     dragModeRef.current = {
+      pointerId: e.pointerId,
       instrument,
       mode,
       startClientX: e.clientX,
@@ -58,11 +82,18 @@ export const VirtualInstruments: React.FC = () => {
       origAngle: state.angle,
       origRadius: state.radius,
     };
+
+    detachWindowListeners();
+    windowMoveRef.current = (ev: PointerEvent) => handlePointerMove(ev);
+    windowEndRef.current = (ev: PointerEvent) => endDrag(ev);
+    window.addEventListener("pointermove", windowMoveRef.current);
+    window.addEventListener("pointerup", windowEndRef.current);
+    window.addEventListener("pointercancel", windowEndRef.current);
   };
 
-  const handlePointerMove = (e: React.PointerEvent) => {
+  const handlePointerMove = (e: PointerEvent | React.PointerEvent) => {
     const d = dragModeRef.current;
-    if (!d) return;
+    if (!d || e.pointerId !== d.pointerId) return;
     e.stopPropagation();
     const dxWorld = (e.clientX - d.startClientX) / viewport.zoom;
     const dyWorld = (e.clientY - d.startClientY) / viewport.zoom;
@@ -107,12 +138,19 @@ export const VirtualInstruments: React.FC = () => {
     }
   };
 
-  const endDrag = (e: React.PointerEvent) => {
-    if (dragModeRef.current) {
-      dragModeRef.current = null;
+  const endDrag = (e: PointerEvent | React.PointerEvent) => {
+    const d = dragModeRef.current;
+    if (!d || e.pointerId !== d.pointerId) return;
+    dragModeRef.current = null;
+    detachWindowListeners();
+    if ("currentTarget" in e && e.currentTarget) {
       const target = e.currentTarget as HTMLElement;
-      if (target.hasPointerCapture(e.pointerId)) {
-        target.releasePointerCapture(e.pointerId);
+      try {
+        if (target.hasPointerCapture?.(e.pointerId)) {
+          target.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore
       }
     }
   };
@@ -230,9 +268,8 @@ export const VirtualInstruments: React.FC = () => {
 
   return (
     <div
-      className="pointer-events-none absolute inset-0 overflow-hidden z-20"
-      onPointerMove={handlePointerMove}
-      onPointerUp={endDrag}
+      className="pointer-events-none fixed inset-0 overflow-hidden z-20"
+      onContextMenu={(e) => e.preventDefault()}
     >
       {/* VIRTUAL RULER */}
       {ruler.visible &&
@@ -254,9 +291,10 @@ export const VirtualInstruments: React.FC = () => {
                 height: pxH,
                 transform: `translate(-50%, -50%) rotate(${ruler.angle}rad)`,
                 pointerEvents: "auto",
+                touchAction: "none",
               }}
               onPointerDown={(e) => startDrag(e, "ruler", "move")}
-              className="rounded-md border border-amber-500/70 bg-amber-100/75 backdrop-blur-[2px] shadow-lg cursor-grab active:cursor-grabbing select-none text-slate-800"
+              className="rounded-md border border-amber-500/70 bg-amber-100/75 backdrop-blur-[2px] shadow-lg cursor-grab active:cursor-grabbing select-none text-slate-800 touch-none"
             >
               {/* Tick marks along top edge */}
               <svg width={pxLen} height={pxH} className="w-full h-full block">
@@ -333,7 +371,8 @@ export const VirtualInstruments: React.FC = () => {
               <div
                 title="Drag to rotate ruler (Shift snaps 15°)"
                 onPointerDown={(e) => startDrag(e, "ruler", "rotate")}
-                className="absolute -right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-amber-500 text-white shadow flex items-center justify-center cursor-pointer hover:bg-amber-600"
+                style={{ touchAction: "none" }}
+                className="absolute -right-3 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-amber-500 text-white shadow flex items-center justify-center cursor-pointer hover:bg-amber-600 touch-none"
               >
                 <RotateCw className="w-3.5 h-3.5" />
               </div>
@@ -364,9 +403,10 @@ export const VirtualInstruments: React.FC = () => {
                 transform: `translate(-${r}px, -${r}px) rotate(${protractor.angle}rad)`,
                 transformOrigin: `${r}px ${r}px`,
                 pointerEvents: "auto",
+                touchAction: "none",
               }}
               onPointerDown={(e) => startDrag(e, "protractor", "move")}
-              className="cursor-grab active:cursor-grabbing select-none"
+              className="cursor-grab active:cursor-grabbing select-none touch-none"
             >
               <svg width={r * 2} height={r + 28} className="overflow-visible">
                 {/* Semicircle translucent body */}
@@ -424,11 +464,12 @@ export const VirtualInstruments: React.FC = () => {
                 <circle
                   cx={rayX}
                   cy={rayY}
-                  r={7}
+                  r={10}
                   fill="#dc2626"
                   stroke="#fff"
                   strokeWidth={1.5}
-                  className="cursor-pointer"
+                  style={{ touchAction: "none" }}
+                  className="cursor-pointer touch-none"
                   onPointerDown={(e) => startDrag(e, "protractor", "ray")}
                 />
                 {/* Vertex pivot */}
@@ -480,13 +521,14 @@ export const VirtualInstruments: React.FC = () => {
 
           return (
             <div
-              style={{
-                position: "absolute",
-                left: pos.x,
-                top: pos.y,
-                pointerEvents: "auto",
-              }}
-              className="select-none"
+                style={{
+                  position: "absolute",
+                  left: pos.x,
+                  top: pos.y,
+                  pointerEvents: "auto",
+                  touchAction: "none",
+                }}
+                className="select-none touch-none"
             >
               {/* Preview dashed circle */}
               <svg
@@ -522,9 +564,10 @@ export const VirtualInstruments: React.FC = () => {
               <div
                 title="Drag compass pivot"
                 onPointerDown={(e) => startDrag(e, "compass", "move")}
-                className="w-6 h-6 -translate-x-1/2 -translate-y-1/2 rounded-full bg-violet-600 text-white shadow-md flex items-center justify-center cursor-grab active:cursor-grabbing ring-2 ring-white"
+                style={{ touchAction: "none" }}
+                className="w-7 h-7 -translate-x-1/2 -translate-y-1/2 rounded-full bg-violet-600 text-white shadow-md flex items-center justify-center cursor-grab active:cursor-grabbing ring-2 ring-white touch-none"
               >
-                <Compass className="w-3.5 h-3.5" />
+                <Compass className="w-4 h-4" />
               </div>
 
               {/* Radius pencil handle */}
@@ -534,9 +577,10 @@ export const VirtualInstruments: React.FC = () => {
                   position: "absolute",
                   left: tipX,
                   top: tipY,
+                  touchAction: "none",
                 }}
                 onPointerDown={(e) => startDrag(e, "compass", "radius")}
-                className="w-5 h-5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-500 border-2 border-white shadow cursor-ew-resize"
+                className="w-7 h-7 -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-500 border-2 border-white shadow cursor-ew-resize touch-none"
               />
 
               {/* Floating action pill */}

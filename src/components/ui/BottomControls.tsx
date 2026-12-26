@@ -85,7 +85,7 @@ export const BottomControls: React.FC = () => {
   return (
     <div
       ref={containerRef}
-      className={`pointer-events-auto relative flex items-center gap-0.5 px-1.5 py-1.5 rounded-2xl border backdrop-blur-md text-xs shrink-0 ${surfaceCls}`}
+      className={`pointer-events-auto relative flex items-center gap-0.5 px-1 sm:px-1.5 py-1 sm:py-1.5 rounded-2xl border backdrop-blur-md text-xs max-w-[calc(100vw-16px)] shrink-0 ${surfaceCls}`}
     >
       {/* Undo / Redo */}
       <button
@@ -184,7 +184,7 @@ export const BottomControls: React.FC = () => {
 
         {gridOpen && (
           <div
-            className={`absolute left-0 bottom-full mb-2 w-48 rounded-2xl border p-2 shadow-2xl backdrop-blur-md space-y-1 ${surfaceCls}`}
+            className={`absolute left-0 bottom-full mb-2 w-48 max-w-[calc(100vw-24px)] rounded-2xl border p-2 shadow-2xl backdrop-blur-md space-y-1 ${surfaceCls}`}
           >
             <div className="text-[10px] font-semibold uppercase opacity-60 px-1.5">
               Grid Style
@@ -256,7 +256,7 @@ export const BottomControls: React.FC = () => {
 
         {themeOpen && (
           <div
-            className={`absolute left-0 bottom-full mb-2 w-56 rounded-2xl border p-2.5 shadow-2xl backdrop-blur-md space-y-2.5 ${surfaceCls}`}
+            className={`absolute left-0 bottom-full mb-2 w-56 max-w-[calc(100vw-24px)] rounded-2xl border p-2.5 shadow-2xl backdrop-blur-md space-y-2.5 ${surfaceCls}`}
           >
             <div>
               <div className="text-[10px] font-semibold uppercase opacity-60 px-1 mb-1">

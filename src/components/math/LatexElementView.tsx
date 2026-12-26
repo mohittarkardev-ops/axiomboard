@@ -103,7 +103,9 @@ export const LatexElementView: React.FC<LatexElementViewProps> = ({
         transformOrigin: "center center",
         opacity: element.opacity,
         pointerEvents: "auto",
+        touchAction: "none",
       }}
+      onContextMenu={(e) => e.preventDefault()}
       onPointerDown={(e) => {
         if (!isEditing) {
           onSelect(e);
@@ -140,7 +142,7 @@ export const LatexElementView: React.FC<LatexElementViewProps> = ({
 
       {isEditing && (
         <div
-          className="absolute left-0 top-full mt-2 z-50 w-[380px] rounded-xl border border-slate-200 bg-white/95 backdrop-blur-md shadow-2xl p-3 text-slate-800"
+          className="absolute left-0 top-full mt-2 z-50 w-[min(380px,calc(100vw-32px))] rounded-xl border border-slate-200 bg-white/95 backdrop-blur-md shadow-2xl p-3 text-slate-800"
           style={{
             transform: `scale(${1 / Math.max(0.45, Math.min(2.2, zoom))})`,
             transformOrigin: "top left",

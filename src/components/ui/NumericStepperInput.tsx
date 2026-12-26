@@ -176,11 +176,15 @@ export const NumericStepperInput: React.FC<NumericStepperInputProps> = ({
           max={max}
           step={step}
           value={value}
+          onPointerDown={(e) => e.stopPropagation()}
           onChange={(e) => onChange(parseFloat(e.target.value))}
+          onPointerUp={() => onCommit?.(value)}
+          onPointerCancel={() => onCommit?.(value)}
           onMouseUp={() => onCommit?.(value)}
           onTouchEnd={() => onCommit?.(value)}
           aria-label={label}
-          className="absolute inset-0 w-full h-4 opacity-0 cursor-pointer"
+          style={{ touchAction: "none" }}
+          className="absolute inset-0 w-full h-5 opacity-0 cursor-pointer touch-none"
         />
       </div>
     </div>

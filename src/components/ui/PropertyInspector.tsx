@@ -348,11 +348,13 @@ export const PropertyInspector: React.FC = () => {
   };
 
   if (!inspectorOpen) {
-    const leftCls = slidesSidebarOpen ? "left-[276px]" : "left-3";
+    const leftCls = slidesSidebarOpen
+      ? "hidden sm:flex sm:left-[276px]"
+      : "flex left-2 sm:left-3";
     return (
       <>
         <div
-          className={`fixed top-16 z-20 flex items-center gap-1 p-1 rounded-2xl border backdrop-blur-md transition-all ${leftCls} ${surfaceCls}`}
+          className={`fixed top-14 sm:top-16 z-20 items-center gap-1 p-1 rounded-2xl border backdrop-blur-md transition-all ${leftCls} ${surfaceCls}`}
         >
           <button
             type="button"
@@ -401,7 +403,11 @@ export const PropertyInspector: React.FC = () => {
 
         {/* Floating Left-Edge 3D Crystal Trackball Orb when a 3D Solid is selected */}
         {selectedModel3D && (
-          <div className={`fixed top-[108px] z-20 transition-all ${leftCls}`}>
+          <div
+            className={`fixed top-[104px] sm:top-[108px] z-20 transition-all ${
+              slidesSidebarOpen ? "hidden sm:block sm:left-[276px]" : "left-2 sm:left-3"
+            }`}
+          >
             <Orbit3DTrackballPad
               variant="orb"
               yaw={selectedModel3D.yaw}
@@ -419,8 +425,8 @@ export const PropertyInspector: React.FC = () => {
 
   return (
     <aside
-      className={`fixed top-16 z-20 w-56 max-h-[calc(100vh-145px)] overflow-y-auto rounded-2xl border backdrop-blur-md p-2.5 space-y-2.5 text-xs transition-all ${
-        slidesSidebarOpen ? "left-[276px]" : "left-3"
+      className={`fixed top-14 sm:top-16 z-20 w-56 max-w-[calc(100vw-24px)] max-h-[calc(100dvh-236px)] sm:max-h-[calc(100dvh-185px)] lg:max-h-[calc(100dvh-145px)] overflow-y-auto rounded-2xl border backdrop-blur-md p-2.5 space-y-2.5 text-xs transition-all ${
+        slidesSidebarOpen ? "hidden sm:block sm:left-[276px]" : "left-2 sm:left-3"
       } ${surfaceCls}`}
     >
       <div
@@ -829,6 +835,7 @@ export const PropertyInspector: React.FC = () => {
                     max={1}
                     step={0.01}
                     value={selectedModel3D.unfold}
+                    onPointerDown={(e) => e.stopPropagation()}
                     onChange={(e) =>
                       applyToSelected(
                         (el) =>
@@ -838,7 +845,8 @@ export const PropertyInspector: React.FC = () => {
                         false
                       )
                     }
-                    className="w-full accent-[#0F5C3A] cursor-pointer"
+                    style={{ touchAction: "none" }}
+                    className="w-full accent-[#0F5C3A] cursor-pointer touch-none"
                   />
                 </div>
               )}
@@ -998,6 +1006,7 @@ export const PropertyInspector: React.FC = () => {
               max={1}
               step={0.05}
               value={firstImageEl.opacity}
+              onPointerDown={(e) => e.stopPropagation()}
               onChange={(e) => {
                 const nextOpacity = parseFloat(e.target.value);
                 applyToSelected(
@@ -1005,7 +1014,8 @@ export const PropertyInspector: React.FC = () => {
                   false
                 );
               }}
-              className="w-full accent-[#0F5C3A] cursor-pointer"
+              style={{ touchAction: "none" }}
+              className="w-full accent-[#0F5C3A] cursor-pointer touch-none"
             />
           </div>
 

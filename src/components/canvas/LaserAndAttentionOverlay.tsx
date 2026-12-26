@@ -26,6 +26,37 @@ export const LaserAndAttentionOverlay: React.FC<LaserAndAttentionOverlayProps> =
   const draggingSpotRef = useRef<{ dx: number; dy: number } | null>(null);
   const draggingShadeRef = useRef(false);
 
+  // Keep laser canvas buffer synchronized across window/orientation resizes
+  useEffect(() => {
+    const syncLaserSize = () => {
+      const canvas = laserCanvasRef.current;
+      if (!canvas) return;
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      const w = Math.max(1, rect.width || window.innerWidth);
+      const h = Math.max(1, rect.height || window.innerHeight);
+      const targetW = Math.round(w * dpr);
+      const targetH = Math.round(h * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+    };
+    syncLaserSize();
+    window.addEventListener("resize", syncLaserSize);
+    window.visualViewport?.addEventListener("resize", syncLaserSize);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && laserCanvasRef.current) {
+      ro = new ResizeObserver(syncLaserSize);
+      ro.observe(laserCanvasRef.current);
+    }
+    return () => {
+      window.removeEventListener("resize", syncLaserSize);
+      window.visualViewport?.removeEventListener("resize", syncLaserSize);
+      ro?.disconnect();
+    };
+  }, []);
+
   // On-demand laser trail loop: runs only while laser tool is active or trails are fading
   useEffect(() => {
     if (activeTool !== "laser" && laserPointsRef.current.length === 0) {
@@ -44,15 +75,18 @@ export const LaserAndAttentionOverlay: React.FC<LaserAndAttentionOverlayProps> =
       const canvas = laserCanvasRef.current;
       if (canvas) {
         const dpr = window.devicePixelRatio || 1;
-        const w = window.innerWidth;
-        const h = window.innerHeight;
-        if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
-          canvas.width = w * dpr;
-          canvas.height = h * dpr;
+        const rect = canvas.getBoundingClientRect();
+        const w = Math.max(1, rect.width || window.innerWidth);
+        const h = Math.max(1, rect.height || window.innerHeight);
+        const targetW = Math.round(w * dpr);
+        const targetH = Math.round(h * dpr);
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
         }
         const ctx = canvas.getContext("2d");
         if (ctx) {
-          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          ctx.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0);
           ctx.clearRect(0, 0, w, h);
 
           const now = performance.now();
@@ -112,8 +146,8 @@ export const LaserAndAttentionOverlay: React.FC<LaserAndAttentionOverlayProps> =
       {/* SPOTLIGHT MASK */}
       {spotlight.active && (
         <div
-          className="fixed inset-0 z-25"
-          style={{ pointerEvents: "auto" }}
+          className="fixed inset-0 z-25 touch-none"
+          style={{ pointerEvents: "auto", touchAction: "none" }}
           onPointerMove={(e) => {
             if (draggingSpotRef.current) {
               updateSpotlight({
@@ -123,6 +157,9 @@ export const LaserAndAttentionOverlay: React.FC<LaserAndAttentionOverlayProps> =
             }
           }}
           onPointerUp={() => {
+            draggingSpotRef.current = null;
+          }}
+          onPointerCancel={() => {
             draggingSpotRef.current = null;
           }}
           onWheel={(e) => {
@@ -174,10 +211,26 @@ export const LaserAndAttentionOverlay: React.FC<LaserAndAttentionOverlayProps> =
           <div
             onPointerDown={(e) => {
               e.stopPropagation();
+              e.preventDefault();
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // Ignore
+              }
               draggingSpotRef.current = {
                 dx: e.clientX - spotlight.x,
                 dy: e.clientY - spotlight.y,
               };
+            }}
+            onPointerUp={(e) => {
+              draggingSpotRef.current = null;
+              try {
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                }
+              } catch {
+                // Ignore
+              }
             }}
             style={
               spotlight.shape === "circle"
@@ -187,6 +240,7 @@ export const LaserAndAttentionOverlay: React.FC<LaserAndAttentionOverlayProps> =
                     width: spotlight.radius * 2,
                     height: spotlight.radius * 2,
                     borderRadius: "9999px",
+                    touchAction: "none",
                   }
                 : {
                     left: spotlight.x - spotlight.width / 2,
@@ -194,9 +248,10 @@ export const LaserAndAttentionOverlay: React.FC<LaserAndAttentionOverlayProps> =
                     width: spotlight.width,
                     height: spotlight.height,
                     borderRadius: "14px",
+                    touchAction: "none",
                   }
             }
-            className="absolute border-2 border-amber-400/90 shadow-[0_0_24px_rgba(251,191,36,0.35)] cursor-move"
+            className="absolute border-2 border-amber-400/90 shadow-[0_0_24px_rgba(251,191,36,0.35)] cursor-move touch-none"
           />
 
           {/* Spotlight controls bar */}
@@ -244,14 +299,29 @@ export const LaserAndAttentionOverlay: React.FC<LaserAndAttentionOverlayProps> =
         >
           <div
             onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
+              e.preventDefault();
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // Ignore
+              }
               draggingShadeRef.current = true;
             }}
             onPointerUp={(e) => {
               draggingShadeRef.current = false;
-              e.currentTarget.releasePointerCapture(e.pointerId);
+              try {
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                }
+              } catch {
+                // Ignore
+              }
             }}
-            className="-mt-4 px-4 py-1 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium shadow-lg flex items-center gap-2 cursor-ns-resize"
+            onPointerCancel={() => {
+              draggingShadeRef.current = false;
+            }}
+            style={{ touchAction: "none" }}
+            className="-mt-4 px-4 py-1.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium shadow-lg flex items-center gap-2 cursor-ns-resize touch-none"
           >
             <GripHorizontal className="w-4 h-4" />
             <span>Step Reveal Curtain ({Math.round(screenShade.coverage)}%)</span>

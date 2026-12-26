@@ -185,7 +185,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
     : "bg-white/96 border-slate-200/90 text-slate-800 shadow-[0_10px_30px_-6px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.85)]";
 
   const dockBtnCls = (active: boolean, accent = "emerald") =>
-    `group relative w-8 h-8 xl:w-9 xl:h-9 rounded-xl transition-all duration-150 flex items-center justify-center ${
+    `group relative w-7 h-7 sm:w-8 sm:h-8 xl:w-9 xl:h-9 rounded-xl transition-all duration-150 flex items-center justify-center touch-manipulation ${
       active
         ? accent === "red"
           ? "bg-red-500/15 text-red-600 ring-1 ring-red-500/40 -translate-y-0.5 shadow-sm"
@@ -261,15 +261,15 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   return (
     <>
       {!renderBottomDockOnly && (
-      <header className="pointer-events-none fixed top-3 inset-x-3 z-30 flex items-center justify-between gap-2">
+      <header className="pointer-events-none fixed top-2 sm:top-3 inset-x-2 sm:inset-x-3 z-30 flex items-center justify-between gap-1.5">
         <div
-          className={`pointer-events-auto flex items-center gap-1 px-1.5 py-1 rounded-2xl border backdrop-blur-md ${surfaceCls}`}
+          className={`pointer-events-auto flex items-center gap-0.5 sm:gap-1 px-1 sm:px-1.5 py-1 rounded-2xl border backdrop-blur-md min-w-0 ${surfaceCls}`}
         >
           <button
             type="button"
             onClick={onOpenBoards}
             title="Saved Boards & Templates"
-            className="p-1.5 rounded-xl bg-[#0F5C3A] hover:bg-[#0B472C] text-white transition-colors shadow-xs"
+            className="p-1.5 rounded-xl bg-[#0F5C3A] hover:bg-[#0B472C] text-white transition-colors shadow-xs shrink-0"
           >
             <FolderOpen className="w-4 h-4" />
           </button>
@@ -278,7 +278,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
             value={doc.title}
             onChange={(e) => setTitle(e.target.value)}
             aria-label="Board title"
-            className={`w-24 sm:w-36 bg-transparent text-xs font-semibold outline-none px-1.5 py-1 rounded-lg border border-transparent focus:border-[#0F5C3A]/40 ${
+            className={`hidden min-[440px]:block w-16 sm:w-28 md:w-36 bg-transparent text-xs font-semibold outline-none px-1.5 py-1 rounded-lg border border-transparent focus:border-[#0F5C3A]/40 ${
               isDark ? "text-slate-100" : "text-slate-800"
             }`}
           />
@@ -334,13 +334,13 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         </div>
 
         <div
-          className={`pointer-events-auto relative flex items-center gap-1 px-1.5 py-1 rounded-2xl border backdrop-blur-md ${surfaceCls}`}
+          className={`pointer-events-auto relative flex items-center gap-0.5 sm:gap-1 px-1 sm:px-1.5 py-1 rounded-2xl border backdrop-blur-md shrink-0 ${surfaceCls}`}
         >
           <button
             type="button"
             onClick={onOpenPdfImport}
             title="Import PDF Worksheet or Slides"
-            className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-colors ${
+            className={`inline-flex items-center gap-1 px-1.5 sm:px-2 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-colors ${
               isDark
                 ? "hover:bg-slate-800 text-slate-200"
                 : "hover:bg-slate-100 text-slate-700"
@@ -354,7 +354,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
             type="button"
             onClick={() => addBlankPage()}
             title="Add New Blank Slide"
-            className={`inline-flex items-center gap-0.5 px-2 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-colors ${
+            className={`inline-flex items-center gap-0.5 px-1.5 sm:px-2 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-colors ${
               isDark
                 ? "hover:bg-slate-800 text-slate-200"
                 : "hover:bg-slate-100 text-slate-700"
@@ -371,7 +371,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
               enterPresentMode(window.innerWidth, window.innerHeight)
             }
             title={`Present ${pageCount} Slide(s)`}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#0F5C3A] hover:bg-[#0B472C] disabled:opacity-40 text-white text-xs font-semibold whitespace-nowrap transition-colors shadow-sm"
+            className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl bg-[#0F5C3A] hover:bg-[#0B472C] disabled:opacity-40 text-white text-xs font-semibold whitespace-nowrap transition-colors shadow-sm"
           >
             <Play className="w-3.5 h-3.5 fill-current" />
             <span className="hidden sm:inline">{pageCount}</span>
@@ -472,7 +472,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
       {!renderTopHeaderOnly && (
       <nav
         aria-label="Primary Drawing Dock"
-        className={`pointer-events-auto relative flex items-center gap-0.5 xl:gap-1 px-2 py-1.5 rounded-2xl border backdrop-blur-md shrink-0 ${surfaceCls}`}
+        className={`pointer-events-auto relative flex flex-wrap justify-center items-center gap-0.5 xl:gap-1 px-1.5 sm:px-2 py-1 sm:py-1.5 rounded-2xl border backdrop-blur-md max-w-[calc(100vw-16px)] shrink-0 ${surfaceCls}`}
       >
         {primaryTools.map((t) => (
           <button
@@ -504,7 +504,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
 
           {shapesMenuOpen && (
             <div
-              className={`absolute left-1/2 -translate-x-1/2 bottom-full mb-3 w-72 rounded-2xl border p-3 shadow-2xl backdrop-blur-md z-50 ${surfaceCls}`}
+              className={`absolute left-1/2 -translate-x-1/2 bottom-full mb-3 w-72 max-w-[calc(100vw-24px)] max-h-[60dvh] overflow-y-auto rounded-2xl border p-3 shadow-2xl backdrop-blur-md z-50 ${surfaceCls}`}
             >
               <div className="space-y-2.5">
                 {SHAPE_GROUPS.map((group) => (
@@ -582,7 +582,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
 
           {models3dMenuOpen && (
             <div
-              className={`absolute left-1/2 -translate-x-1/2 bottom-full mb-3 w-72 rounded-2xl border p-3 shadow-2xl backdrop-blur-md z-50 ${surfaceCls}`}
+              className={`absolute left-1/2 -translate-x-1/2 bottom-full mb-3 w-72 max-w-[calc(100vw-24px)] max-h-[60dvh] overflow-y-auto rounded-2xl border p-3 shadow-2xl backdrop-blur-md z-50 ${surfaceCls}`}
             >
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[11px] font-bold text-[#0F5C3A]">
