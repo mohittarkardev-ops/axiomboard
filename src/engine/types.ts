@@ -81,6 +81,8 @@ export interface BaseElement {
   opacity: number;
   renderStyle: RenderStyle;
   locked: boolean;
+  groupId?: string;
+  lockAspect?: boolean;
   seed: number;
   createdAt: number;
   updatedAt: number;
@@ -137,6 +139,8 @@ export interface ImageElement extends BaseElement {
   naturalHeight: number;
   isPdfPage?: boolean;
   pdfPageNumber?: number;
+  /** Rasterized contiguous flood-fill region created by the Fill Bucket tool */
+  isFillRegion?: boolean;
 }
 
 export interface Model3DElement extends BaseElement {
@@ -399,4 +403,18 @@ export const FILL_PALETTE = [
   "rgba(124, 58, 237, 0.14)",
   "rgba(250, 204, 21, 0.25)",
   "rgba(15, 23, 42, 0.08)",
+];
+
+export const BUCKET_PALETTE = [
+  "transparent",
+  "#ef4444",
+  "#f97316",
+  "#facc15",
+  "#22c55e",
+  "#06b6d4",
+  "#3b82f6",
+  "#8b5cf6",
+  "#ec4899",
+  "#0f172a",
+  "#ffffff",
 ];

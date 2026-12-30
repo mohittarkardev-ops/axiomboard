@@ -6,10 +6,7 @@ import {
   Grid3X3,
   Magnet,
   Minus,
-  Palette,
   Plus,
-  Redo2,
-  Undo2,
 } from "lucide-react";
 import {
   BOARD_THEMES,
@@ -19,6 +16,8 @@ import {
   resolveThemePalette,
 } from "@/engine/types";
 import { useBoardStore } from "@/store/useBoardStore";
+import { CustomColorPicker } from "./CustomColorPicker";
+import { Palette3DIcon, Redo3DIcon, Undo3DIcon } from "./TactileIcons";
 
 export const BottomControls: React.FC = () => {
   const settings = useBoardStore((s) => s.doc.settings);
@@ -66,8 +65,9 @@ export const BottomControls: React.FC = () => {
   const palette = resolveThemePalette(settings);
   const isDark = palette.isDark;
   const surfaceCls = isDark
-    ? "bg-slate-900/94 border-slate-700/80 text-slate-100 shadow-[0_8px_28px_-4px_rgba(0,0,0,0.45)]"
-    : "bg-white/96 border-slate-200/85 text-slate-800 shadow-[0_6px_24px_-4px_rgba(15,23,42,0.08)]";
+    ? "studio-glass-dark border"
+    : "studio-glass-light border";
+  const wellCls = isDark ? "studio-well-dark" : "studio-well-light";
 
   const zoomPct = Math.round(zoom * 100);
   const gridEnabled = settings.gridStyle !== "none";
@@ -85,7 +85,8 @@ export const BottomControls: React.FC = () => {
   return (
     <div
       ref={containerRef}
-      className={`pointer-events-auto relative flex items-center gap-0.5 px-1 sm:px-1.5 py-1 sm:py-1.5 rounded-2xl border backdrop-blur-md text-xs max-w-[calc(100vw-16px)] shrink-0 ${surfaceCls}`}
+      aria-label="Canvas Zoom and Grid Controls"
+      className={`pointer-events-auto relative flex items-center gap-0.5 px-1.5 sm:px-2 py-1 sm:py-1.5 rounded-2xl xl:rounded-[20px] border backdrop-blur-xl text-xs max-w-[calc(100vw-96px)] xl:max-w-[calc(100vw-16px)] shrink-0 ${surfaceCls}`}
     >
       {/* Undo / Redo */}
       <button
@@ -93,64 +94,66 @@ export const BottomControls: React.FC = () => {
         disabled={!canUndo}
         onClick={undo}
         title="Undo (Ctrl+Z)"
-        className="p-1.5 rounded-xl hover:bg-slate-500/15 disabled:opacity-35"
+        className="group p-1.5 rounded-xl hover:bg-slate-500/15 disabled:opacity-35 transition-all active:scale-95"
       >
-        <Undo2 className="w-4 h-4" />
+        <Undo3DIcon className="w-4 h-4 sm:w-5 sm:h-5" color={isDark ? "#cbd5e1" : "#334155"} />
       </button>
       <button
         type="button"
         disabled={!canRedo}
         onClick={redo}
         title="Redo (Ctrl+Y)"
-        className="p-1.5 rounded-xl hover:bg-slate-500/15 disabled:opacity-35"
+        className="group p-1.5 rounded-xl hover:bg-slate-500/15 disabled:opacity-35 transition-all active:scale-95"
       >
-        <Redo2 className="w-4 h-4" />
+        <Redo3DIcon className="w-4 h-4 sm:w-5 sm:h-5" color={isDark ? "#cbd5e1" : "#334155"} />
       </button>
 
       <div className={`w-px h-5 mx-0.5 ${isDark ? "bg-slate-700" : "bg-slate-200"}`} />
 
       {/* Zoom */}
-      <button
-        type="button"
-        onClick={() =>
-          zoomAt(
-            { x: window.innerWidth / 2, y: window.innerHeight / 2 },
-            zoom * 0.85
-          )
-        }
-        title="Zoom Out"
-        className="p-1.5 rounded-xl hover:bg-slate-500/15"
-      >
-        <Minus className="w-3.5 h-3.5" />
-      </button>
-      <button
-        type="button"
-        onClick={() =>
-          setViewport({ ...useBoardStore.getState().doc.viewport, zoom: 1 })
-        }
-        title="Reset Zoom to 100%"
-        className="px-1 py-1 rounded-lg font-mono-code font-semibold hover:bg-slate-500/15 min-w-[38px] text-center"
-      >
-        {zoomPct}%
-      </button>
-      <button
-        type="button"
-        onClick={() =>
-          zoomAt(
-            { x: window.innerWidth / 2, y: window.innerHeight / 2 },
-            zoom * 1.18
-          )
-        }
-        title="Zoom In"
-        className="p-1.5 rounded-xl hover:bg-slate-500/15"
-      >
-        <Plus className="w-3.5 h-3.5" />
-      </button>
+      <div className={`flex items-center rounded-xl p-0.5 ${wellCls}`}>
+        <button
+          type="button"
+          onClick={() =>
+            zoomAt(
+              { x: window.innerWidth / 2, y: window.innerHeight / 2 },
+              zoom * 0.85
+            )
+          }
+          title="Zoom Out"
+          className="p-1 rounded-lg hover:bg-slate-500/15"
+        >
+          <Minus className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            setViewport({ ...useBoardStore.getState().doc.viewport, zoom: 1 })
+          }
+          title="Reset Zoom to 100%"
+          className="px-1.5 py-0.5 rounded-lg font-mono-code font-semibold hover:bg-slate-500/15 min-w-[40px] text-center tabular-nums"
+        >
+          {zoomPct}%
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            zoomAt(
+              { x: window.innerWidth / 2, y: window.innerHeight / 2 },
+              zoom * 1.18
+            )
+          }
+          title="Zoom In"
+          className="p-1 rounded-lg hover:bg-slate-500/15"
+        >
+          <Plus className="w-3.5 h-3.5" />
+        </button>
+      </div>
 
       <div className={`w-px h-5 mx-0.5 ${isDark ? "bg-slate-700" : "bg-slate-200"}`} />
 
       {/* Quick 1-click Math Grid Toggle + Style Picker */}
-      <div className="relative flex items-center">
+      <div className="xl:relative flex items-center">
         <button
           type="button"
           onClick={toggleGridOnOff}
@@ -184,7 +187,7 @@ export const BottomControls: React.FC = () => {
 
         {gridOpen && (
           <div
-            className={`absolute left-0 bottom-full mb-2 w-48 max-w-[calc(100vw-24px)] rounded-2xl border p-2 shadow-2xl backdrop-blur-md space-y-1 ${surfaceCls}`}
+            className={`absolute left-0 top-full mt-2 xl:top-auto xl:bottom-full xl:mt-0 xl:mb-2 w-48 max-w-[calc(100vw-24px)] rounded-2xl border p-2 shadow-2xl backdrop-blur-md space-y-1 z-50 ${surfaceCls}`}
           >
             <div className="text-[10px] font-semibold uppercase opacity-60 px-1.5">
               Grid Style
@@ -237,26 +240,26 @@ export const BottomControls: React.FC = () => {
       </div>
 
       {/* Board Surface & Custom Background Color Picker */}
-      <div className="relative">
-        <button
+      <div className="xl:relative">
+          <button
           type="button"
           onClick={() => {
             setThemeOpen((v) => !v);
             setGridOpen(false);
           }}
           title="Background Color & Board Surface"
-          className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-xl hover:bg-slate-500/15"
+          className="group inline-flex items-center gap-1.5 px-2 py-1 rounded-xl hover:bg-slate-500/15 transition-all active:scale-95"
         >
           <span
-            className="w-3.5 h-3.5 rounded-full border border-slate-400/70"
+            className="w-3.5 h-3.5 rounded-full border border-slate-400/70 shadow-2xs"
             style={{ backgroundColor: palette.background }}
           />
-          <Palette className="w-3.5 h-3.5" />
+          <Palette3DIcon className="w-5 h-5" />
         </button>
 
         {themeOpen && (
           <div
-            className={`absolute left-0 bottom-full mb-2 w-56 max-w-[calc(100vw-24px)] rounded-2xl border p-2.5 shadow-2xl backdrop-blur-md space-y-2.5 ${surfaceCls}`}
+            className={`absolute left-0 top-full mt-2 xl:top-auto xl:bottom-full xl:mt-0 xl:mb-2 w-56 max-w-[calc(100vw-24px)] rounded-2xl border p-2.5 shadow-2xl backdrop-blur-md space-y-2.5 z-50 ${surfaceCls}`}
           >
             <div>
               <div className="text-[10px] font-semibold uppercase opacity-60 px-1 mb-1">
@@ -318,19 +321,17 @@ export const BottomControls: React.FC = () => {
                     }`}
                   />
                 ))}
-                <label
+                <CustomColorPicker
+                  value={palette.background}
+                  onChange={(hex) =>
+                    updateSettings({ customBackgroundColor: hex })
+                  }
                   title="Pick any custom background color"
-                  className="w-5 h-5 rounded-full border border-slate-400/70 cursor-pointer overflow-hidden flex items-center justify-center bg-[conic-gradient(red,yellow,lime,aqua,blue,magenta,red)]"
-                >
-                  <input
-                    type="color"
-                    value={palette.background}
-                    onChange={(e) =>
-                      updateSettings({ customBackgroundColor: e.target.value })
-                    }
-                    className="opacity-0 w-full h-full cursor-pointer"
-                  />
-                </label>
+                  label="Canvas Surface"
+                  presets={CUSTOM_BG_SWATCHES}
+                  isDark={isDark}
+                  triggerClassName="w-5 h-5 rounded-full"
+                />
               </div>
             </div>
           </div>

@@ -759,16 +759,33 @@ export function renderShapeElement(
     case "cylinder": {
       const rx = Math.abs(w / 2);
       const ry = Math.min(Math.abs(h * 0.16), rx * 0.45);
+      // Soft dimensional body shading in precision mode
+      if (!rc) {
+        const bodyGrad = ctx.createLinearGradient(x, cy, x + w, cy);
+        bodyGrad.addColorStop(0, el.fillColor && el.fillColor !== "transparent" ? el.fillColor : "rgba(59, 130, 246, 0.08)");
+        bodyGrad.addColorStop(0.32, "rgba(255, 255, 255, 0.22)");
+        bodyGrad.addColorStop(1, el.fillColor && el.fillColor !== "transparent" ? el.fillColor : "rgba(15, 23, 42, 0.08)");
+        ctx.save();
+        ctx.fillStyle = bodyGrad;
+        ctx.beginPath();
+        ctx.ellipse(cx, y + ry, rx, ry, 0, Math.PI, Math.PI * 2);
+        ctx.lineTo(x + w, y + h - ry);
+        ctx.ellipse(cx, y + h - ry, rx, ry, 0, 0, Math.PI);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
       // Top ellipse
       if (rc) {
         rc.ellipse(cx, y + ry, w, ry * 2, getRoughOptions(el));
       } else {
         ctx.beginPath();
         ctx.ellipse(cx, y + ry, rx, ry, 0, 0, Math.PI * 2);
-        if (el.fillColor && el.fillColor !== "transparent") {
-          ctx.fillStyle = el.fillColor;
-          ctx.fill();
-        }
+        ctx.fillStyle =
+          el.fillColor && el.fillColor !== "transparent"
+            ? el.fillColor
+            : "rgba(255, 255, 255, 0.28)";
+        ctx.fill();
         ctx.stroke();
       }
       // Side lines
@@ -800,6 +817,22 @@ export function renderShapeElement(
       const rx = Math.abs(w / 2);
       const ry = Math.min(Math.abs(h * 0.16), rx * 0.45);
       const baseY = y + h - ry;
+      if (!rc) {
+        const coneGrad = ctx.createLinearGradient(x, cy, x + w, cy);
+        coneGrad.addColorStop(0, el.fillColor && el.fillColor !== "transparent" ? el.fillColor : "rgba(16, 185, 129, 0.08)");
+        coneGrad.addColorStop(0.35, "rgba(255, 255, 255, 0.24)");
+        coneGrad.addColorStop(1, el.fillColor && el.fillColor !== "transparent" ? el.fillColor : "rgba(15, 23, 42, 0.08)");
+        ctx.save();
+        ctx.fillStyle = coneGrad;
+        ctx.beginPath();
+        ctx.moveTo(cx, y);
+        ctx.lineTo(x + w, baseY);
+        ctx.ellipse(cx, baseY, rx, ry, 0, 0, Math.PI);
+        ctx.lineTo(x, baseY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
       drawSegment(ctx, rc, cx, y, x, baseY, el);
       drawSegment(ctx, rc, cx, y, x + w, baseY, el);
       ctx.beginPath();
@@ -833,10 +866,24 @@ export function renderShapeElement(
       } else {
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        if (el.fillColor && el.fillColor !== "transparent") {
-          ctx.fillStyle = el.fillColor;
-          ctx.fill();
-        }
+        const sphereGrad = ctx.createRadialGradient(
+          cx - r * 0.34,
+          cy - r * 0.34,
+          Math.max(2, r * 0.06),
+          cx,
+          cy,
+          Math.max(4, r)
+        );
+        sphereGrad.addColorStop(0, "rgba(255, 255, 255, 0.45)");
+        sphereGrad.addColorStop(
+          0.55,
+          el.fillColor && el.fillColor !== "transparent"
+            ? el.fillColor
+            : "rgba(59, 130, 246, 0.08)"
+        );
+        sphereGrad.addColorStop(1, "rgba(15, 23, 42, 0.12)");
+        ctx.fillStyle = sphereGrad;
+        ctx.fill();
         ctx.stroke();
       }
       // Equator ellipse

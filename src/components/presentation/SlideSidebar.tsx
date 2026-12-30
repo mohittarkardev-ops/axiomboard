@@ -5,13 +5,12 @@ import {
   ArrowDown,
   ArrowUp,
   Copy,
-  FilePlus2,
-  Layers,
   Trash2,
   X,
 } from "lucide-react";
 import { resolveThemePalette } from "@/engine/types";
 import { useBoardStore } from "@/store/useBoardStore";
+import { NewSlide3DIcon, Slides3DIcon } from "@/components/ui/TactileIcons";
 
 export const SlideSidebar: React.FC = () => {
   const {
@@ -62,13 +61,13 @@ export const SlideSidebar: React.FC = () => {
   const palette = resolveThemePalette(doc.settings);
   const isDark = palette.isDark;
   const surfaceCls = isDark
-    ? "bg-slate-900/95 border-slate-700/80 text-slate-100 shadow-[0_8px_28px_-4px_rgba(0,0,0,0.5)]"
-    : "bg-white/96 border-slate-200/85 text-slate-800 shadow-[0_8px_28px_-6px_rgba(15,23,42,0.1)]";
+    ? "studio-glass-dark border"
+    : "studio-glass-light border";
 
   return (
     <aside
       aria-label="Slide Preview Sidebar"
-      className={`fixed left-2 sm:left-3 top-14 sm:top-16 bottom-44 sm:bottom-24 lg:bottom-18 z-20 w-56 sm:w-64 rounded-2xl border backdrop-blur-md flex flex-col overflow-hidden ${surfaceCls}`}
+      className={`fixed left-2 sm:left-3 top-28 sm:top-32 xl:top-16 bottom-24 xl:bottom-20 z-20 w-56 sm:w-64 rounded-3xl border flex flex-col overflow-hidden ${surfaceCls}`}
     >
         {/* Header */}
         <div
@@ -77,7 +76,7 @@ export const SlideSidebar: React.FC = () => {
           }`}
         >
           <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider">
-            <Layers className="w-3.5 h-3.5 text-[#0F5C3A]" />
+            <Slides3DIcon className="w-4 h-4" />
             <span>Slides ({doc.pages.length})</span>
           </div>
           <button
@@ -222,9 +221,9 @@ export const SlideSidebar: React.FC = () => {
         <button
           type="button"
           onClick={() => addBlankPage()}
-          className="w-full py-1.5 px-2.5 rounded-xl bg-[#0F5C3A] hover:bg-[#0B472C] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors"
+          className="group w-full py-2 px-2.5 rounded-xl bg-gradient-to-b from-[#137249] to-[#0B472C] hover:from-[#168253] hover:to-[#0F5C3A] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-[0_6px_14px_-3px_rgba(15,92,58,0.45)] transition-all active:scale-95"
         >
-          <FilePlus2 className="w-3.5 h-3.5" />
+          <NewSlide3DIcon className="w-4 h-4" />
           New Slide
         </button>
       </div>

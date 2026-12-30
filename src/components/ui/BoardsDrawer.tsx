@@ -2,17 +2,19 @@
 
 import React from "react";
 import {
-  Box,
-  FilePlus2,
-  ShieldCheck,
-  Trash2,
-  Triangle,
   Upload,
   X,
 } from "lucide-react";
 import { BOARD_THEMES, BoardDocument } from "@/engine/types";
 import { useBoardStore } from "@/store/useBoardStore";
 import { StarterTemplate, useLibraryStore } from "@/store/useLibraryStore";
+import {
+  Cube3DToolIcon,
+  NewSlide3DIcon,
+  PaintKit3DIcon,
+  Shield3DIcon,
+  Trash3DIcon,
+} from "./TactileIcons";
 
 interface BoardsDrawerProps {
   open: boolean;
@@ -79,9 +81,7 @@ export const BoardsDrawer: React.FC<BoardsDrawerProps> = ({ open, onClose }) => 
         {/* AutoCloud-style Brand Header */}
         <div className="px-4 py-4 flex items-center justify-between">
           <div className="flex items-center gap-2.5 font-bold text-base tracking-tight">
-            <span className="w-8 h-8 rounded-xl bg-[#0F5C3A] text-white flex items-center justify-center shadow-xs">
-              <ShieldCheck className="w-4 h-4" />
-            </span>
+            <Shield3DIcon className="w-8 h-8" />
             <span>AxiomBoard</span>
           </div>
           <button
@@ -102,9 +102,9 @@ export const BoardsDrawer: React.FC<BoardsDrawerProps> = ({ open, onClose }) => 
             <button
               type="button"
               onClick={() => handleNew("blank", "Untitled Math Lesson")}
-              className="flex items-center gap-2.5 px-3 py-2 rounded-xl border border-slate-200/80 bg-white hover:border-[#0F5C3A]/40 hover:bg-[#E6F4ED]/40 text-xs font-medium text-slate-700 transition-colors shadow-2xs"
+              className="group flex items-center gap-2.5 px-3 py-2 rounded-2xl border border-slate-200/80 bg-white hover:border-[#0F5C3A]/40 hover:bg-[#E6F4ED]/40 text-xs font-semibold text-slate-700 transition-all shadow-xs"
             >
-              <FilePlus2 className="w-4 h-4 text-[#0F5C3A]" />
+              <NewSlide3DIcon className="w-5 h-5" />
               Blank Infinite Canvas
             </button>
             <button
@@ -112,9 +112,9 @@ export const BoardsDrawer: React.FC<BoardsDrawerProps> = ({ open, onClose }) => 
               onClick={() =>
                 handleNew("geometry", "Pythagorean Theorem Proof")
               }
-              className="flex items-center gap-2.5 px-3 py-2 rounded-xl border border-slate-200/80 bg-white hover:border-[#0F5C3A]/40 hover:bg-[#E6F4ED]/40 text-xs font-medium text-slate-700 transition-colors shadow-2xs"
+              className="group flex items-center gap-2.5 px-3 py-2 rounded-2xl border border-slate-200/80 bg-white hover:border-[#0F5C3A]/40 hover:bg-[#E6F4ED]/40 text-xs font-semibold text-slate-700 transition-all shadow-xs"
             >
-              <Triangle className="w-4 h-4 text-[#0F5C3A]" />
+              <PaintKit3DIcon className="w-5 h-5" />
               Starter: Geometry Proof
             </button>
             <button
@@ -122,9 +122,9 @@ export const BoardsDrawer: React.FC<BoardsDrawerProps> = ({ open, onClose }) => 
               onClick={() =>
                 handleNew("solid3d", "3D Solids, Nets & Conic Sections")
               }
-              className="flex items-center gap-2.5 px-3 py-2 rounded-xl border border-slate-200/80 bg-white hover:border-[#0F5C3A]/40 hover:bg-[#E6F4ED]/40 text-xs font-medium text-slate-700 transition-colors shadow-2xs"
+              className="group flex items-center gap-2.5 px-3 py-2 rounded-2xl border border-slate-200/80 bg-white hover:border-[#0F5C3A]/40 hover:bg-[#E6F4ED]/40 text-xs font-semibold text-slate-700 transition-all shadow-xs"
             >
-              <Box className="w-4 h-4 text-[#0F5C3A]" />
+              <Cube3DToolIcon className="w-5 h-5" />
               Starter: 3D Solids & Nets
             </button>
           </div>
@@ -182,7 +182,7 @@ export const BoardsDrawer: React.FC<BoardsDrawerProps> = ({ open, onClose }) => 
                   onClick={(e) => handleDelete(e, b.id)}
                   className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 transition-colors shrink-0"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash3DIcon className="w-4 h-4" />
                 </button>
               </div>
             );

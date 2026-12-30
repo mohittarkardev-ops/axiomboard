@@ -417,9 +417,21 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     }),
 
   setActiveTool: (tool) =>
-    set({
-      activeTool: tool,
-      editingElementId: null,
+    set((state) => {
+      const hasToolHelper =
+        tool === "pen" ||
+        tool === "highlighter" ||
+        tool === "fill" ||
+        tool === "line" ||
+        tool === "arrow" ||
+        tool === "shape" ||
+        tool === "text" ||
+        tool === "model3d";
+      return {
+        activeTool: tool,
+        editingElementId: null,
+        inspectorOpen: hasToolHelper ? true : state.selectedIds.length > 0,
+      };
     }),
 
   updateToolOptions: (patch) =>
@@ -427,7 +439,19 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       toolOptions: { ...state.toolOptions, ...patch },
     })),
 
-  setSelectedIds: (ids) => set({ selectedIds: ids }),
+  setSelectedIds: (ids) =>
+    set((state) => ({
+      selectedIds: ids,
+      inspectorOpen:
+        ids.length > 0
+          ? true
+          : state.activeTool !== "select" &&
+              state.activeTool !== "pan" &&
+              state.activeTool !== "eraser" &&
+              state.activeTool !== "laser"
+            ? state.inspectorOpen
+            : false,
+    })),
   setEditingElementId: (id) => set({ editingElementId: id }),
 
   addElement: (el, recordHistory = true) =>

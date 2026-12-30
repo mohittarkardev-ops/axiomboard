@@ -393,8 +393,8 @@ export function normalizeStrokeBounds(points: StrokePoint[]): {
     maxX = Math.max(maxX, p.x);
     maxY = Math.max(maxY, p.y);
   }
-  const width = Math.max(4, maxX - minX);
-  const height = Math.max(4, maxY - minY);
+  const width = Math.max(0.5, maxX - minX);
+  const height = Math.max(0.5, maxY - minY);
   return {
     x: minX,
     y: minY,

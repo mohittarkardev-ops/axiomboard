@@ -40,6 +40,7 @@ interface CachedGeometry {
 let sharedRenderer: THREE.WebGLRenderer | null = null;
 let webglUnavailable = false;
 let shadowTexture: THREE.CanvasTexture | null = null;
+let studioEnvTexture: THREE.Texture | null = null;
 const renderCache = new Map<string, CachedRender>();
 const geometryCache = new Map<string, CachedGeometry>();
 
@@ -72,6 +73,8 @@ function getSharedRenderer(): THREE.WebGLRenderer | null {
     });
     renderer.localClippingEnabled = true;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.14;
     sharedRenderer = renderer;
     return renderer;
   } catch {
@@ -80,15 +83,60 @@ function getSharedRenderer(): THREE.WebGLRenderer | null {
   }
 }
 
+/**
+ * Synthesize and cache a softbox studio reflection environment so curved and
+ * beveled 3D math solids match the frosted 3D studio icon aesthetic.
+ */
+function getStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
+  if (studioEnvTexture) return studioEnvTexture;
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 128;
+  const ctx = c.getContext("2d")!;
+
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, 128);
+  skyGrad.addColorStop(0, "#ffffff");
+  skyGrad.addColorStop(0.38, "#f0fdf4");
+  skyGrad.addColorStop(0.54, "#e2e8f0");
+  skyGrad.addColorStop(1, "#94a3b8");
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, 256, 128);
+
+  // Soft overhead rectangular key softbox
+  ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+  ctx.beginPath();
+  ctx.roundRect(42, 12, 86, 36, 12);
+  ctx.fill();
+
+  // Cool emerald-cyan rim bounce patch
+  const rimGrad = ctx.createRadialGradient(204, 48, 2, 204, 48, 42);
+  rimGrad.addColorStop(0, "rgba(209, 250, 229, 0.95)");
+  rimGrad.addColorStop(1, "rgba(209, 250, 229, 0)");
+  ctx.fillStyle = rimGrad;
+  ctx.fillRect(156, 6, 96, 84);
+
+  const eqTex = new THREE.CanvasTexture(c);
+  eqTex.mapping = THREE.EquirectangularReflectionMapping;
+  eqTex.colorSpace = THREE.SRGBColorSpace;
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envRt = pmrem.fromEquirectangular(eqTex);
+  eqTex.dispose();
+  pmrem.dispose();
+
+  studioEnvTexture = envRt.texture;
+  return studioEnvTexture;
+}
+
 function getShadowTexture(): THREE.CanvasTexture {
   if (shadowTexture) return shadowTexture;
   const c = document.createElement("canvas");
   c.width = 128;
   c.height = 128;
   const ctx = c.getContext("2d")!;
-  const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
-  grad.addColorStop(0, "rgba(15, 23, 42, 0.22)");
-  grad.addColorStop(0.55, "rgba(15, 23, 42, 0.08)");
+  const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 52);
+  grad.addColorStop(0, "rgba(15, 23, 42, 0.16)");
+  grad.addColorStop(0.45, "rgba(15, 23, 42, 0.06)");
   grad.addColorStop(1, "rgba(15, 23, 42, 0)");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 128, 128);
@@ -213,13 +261,26 @@ function buildThreeSolid(
       ? Math.max(0.32, Math.min(0.62, el.faceOpacity * 0.78))
       : 0.94;
 
-  const makeMat = (hex: string) =>
-    new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(hex),
-      roughness: 0.28,
-      metalness: 0.06,
-      clearcoat: 0.35,
-      clearcoatRoughness: 0.22,
+  const makeMat = (hex: string) => {
+    const col = new THREE.Color(hex);
+    if (surfaceMode === "solid") {
+      const hsl = { h: 0, s: 0, l: 0 };
+      col.getHSL(hsl);
+      // Lift overly deep studio tones subtly so faces keep sculptural luminosity
+      if (hsl.l < 0.38) {
+        col.setHSL(hsl.h, Math.min(1, hsl.s * 0.96), 0.38 + (hsl.l - 0.1) * 0.35);
+      }
+    }
+    return new THREE.MeshPhysicalMaterial({
+      color: col,
+      roughness: 0.22,
+      metalness: 0.04,
+      clearcoat: 0.72,
+      clearcoatRoughness: 0.14,
+      envMapIntensity: 0.95,
+      sheen: 0.38,
+      sheenRoughness: 0.36,
+      sheenColor: new THREE.Color(0xe0f2fe),
       transparent: baseOpacity < 0.99,
       opacity: baseOpacity,
       side: THREE.DoubleSide,
@@ -227,6 +288,7 @@ function buildThreeSolid(
       clippingPlanes: clipPlane ? [clipPlane] : [],
       clipShadows: true,
     });
+  };
 
   const primaryMat = makeMat(primaryHex);
   const accentMat = makeMat(accentHex);
@@ -234,7 +296,7 @@ function buildThreeSolid(
   const frontEdgeMat = new THREE.LineBasicMaterial({
     color: new THREE.Color(edgeHex),
     transparent: true,
-    opacity: isWireframe ? 0.96 : 0.88,
+    opacity: isWireframe ? 0.96 : surfaceMode === "solid" ? 0.36 : 0.76,
     clippingPlanes: clipPlane ? [clipPlane] : [],
   });
 
@@ -1119,12 +1181,23 @@ function drawScreenUprightPill(
   }
   ctx.font = "700 11px Inter, sans-serif";
   const tw = ctx.measureText(text).width;
+  ctx.shadowColor = "rgba(15, 23, 42, 0.14)";
+  ctx.shadowBlur = 6;
+  ctx.shadowOffsetY = 2;
   ctx.fillStyle = isDarkTheme
-    ? "rgba(15, 23, 42, 0.9)"
-    : "rgba(255, 255, 255, 0.94)";
+    ? "rgba(15, 23, 42, 0.92)"
+    : "rgba(255, 255, 255, 0.95)";
   ctx.beginPath();
-  ctx.roundRect(-tw / 2 - padX, -9, tw + padX * 2, 18, 5);
+  ctx.roundRect(-tw / 2 - padX, -9.5, tw + padX * 2, 19, 7);
   ctx.fill();
+  ctx.shadowColor = "transparent";
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.strokeStyle = isDarkTheme
+    ? "rgba(148, 163, 184, 0.32)"
+    : "rgba(15, 23, 42, 0.12)";
+  ctx.lineWidth = 1;
+  ctx.stroke();
   ctx.fillStyle = color;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -1183,14 +1256,18 @@ export function renderModel3DWithThree(
 
   if (!cached || cached.key !== cacheKey) {
     const scene = new THREE.Scene();
+    scene.environment = getStudioEnvironment(renderer);
 
-    const hemi = new THREE.HemisphereLight(0xffffff, 0x94a3b8, 0.95);
+    const hemi = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 1.35);
     scene.add(hemi);
     const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
-    keyLight.position.set(5, 8, 6);
+    keyLight.position.set(4.5, 8.5, 6.5);
     scene.add(keyLight);
-    const rimLight = new THREE.DirectionalLight(0xe0f2fe, 0.6);
-    rimLight.position.set(-6, 3, -5);
+    const fillLight = new THREE.DirectionalLight(0xd1fae5, 0.58);
+    fillLight.position.set(-6, 1.5, 5);
+    scene.add(fillLight);
+    const rimLight = new THREE.DirectionalLight(0xe0f2fe, 0.9);
+    rimLight.position.set(-4, 5, -6);
     scene.add(rimLight);
 
     const rawColor =

@@ -251,13 +251,13 @@ export const LaserAndAttentionOverlay: React.FC<LaserAndAttentionOverlayProps> =
                     touchAction: "none",
                   }
             }
-            className="absolute border-2 border-amber-400/90 shadow-[0_0_24px_rgba(251,191,36,0.35)] cursor-move touch-none"
+            className="absolute border-2 border-amber-400/95 shadow-[0_0_28px_rgba(251,191,36,0.42),inset_0_0_16px_rgba(255,255,255,0.16)] cursor-move touch-none"
           />
 
           {/* Spotlight controls bar */}
-          <div className="fixed top-16 left-1/2 -translate-x-1/2 flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900/95 text-white text-xs shadow-xl border border-slate-700">
-            <span className="text-amber-400 font-semibold">Spotlight</span>
-            <span className="opacity-70">Drag ring · Scroll to resize</span>
+          <div className="fixed top-14 sm:top-16 left-1/2 -translate-x-1/2 max-w-[calc(100vw-20px)] flex items-center gap-1.5 sm:gap-2 px-3 py-1.5 rounded-full studio-glass-dark text-white text-xs shadow-xl border border-slate-700/80 whitespace-nowrap">
+            <span className="text-amber-400 font-bold">Spotlight</span>
+            <span className="hidden sm:inline opacity-70">Drag · Scroll to resize</span>
             <button
               type="button"
               onClick={() =>
@@ -265,14 +265,15 @@ export const LaserAndAttentionOverlay: React.FC<LaserAndAttentionOverlayProps> =
                   shape: spotlight.shape === "circle" ? "rect" : "circle",
                 })
               }
-              className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700"
+              className="px-2.5 py-0.5 rounded-full bg-slate-800/90 hover:bg-slate-700 border border-slate-600/60 text-[11px] font-medium"
             >
               {spotlight.shape === "circle" ? "Circle" : "Rectangle"}
             </button>
             <button
               type="button"
               onClick={() => updateSpotlight({ active: false })}
-              className="p-1 rounded hover:bg-red-500/20 text-red-400"
+              aria-label="Close Spotlight"
+              className="p-1 rounded-full hover:bg-red-500/20 text-red-400"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -283,7 +284,7 @@ export const LaserAndAttentionOverlay: React.FC<LaserAndAttentionOverlayProps> =
       {/* SCREEN SHADE / STEP-BY-STEP CURTAIN */}
       {screenShade.active && (
         <div
-          className="fixed inset-x-0 bottom-0 z-25 bg-slate-900/95 border-t-4 border-blue-500 shadow-2xl flex flex-col items-center"
+          className="fixed inset-x-0 bottom-0 z-25 bg-slate-950/92 backdrop-blur-md border-t-4 border-emerald-500 shadow-2xl flex flex-col items-center"
           style={{ height: `${screenShade.coverage}%` }}
           onPointerMove={(e) => {
             if (!draggingShadeRef.current) return;
@@ -321,21 +322,22 @@ export const LaserAndAttentionOverlay: React.FC<LaserAndAttentionOverlayProps> =
               draggingShadeRef.current = false;
             }}
             style={{ touchAction: "none" }}
-            className="-mt-4 px-4 py-1.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium shadow-lg flex items-center gap-2 cursor-ns-resize touch-none"
+            className="-mt-4 px-3.5 sm:px-4 py-1.5 rounded-full studio-accent-pill text-xs font-semibold shadow-lg flex items-center gap-2 cursor-ns-resize touch-none border border-white/25"
           >
-            <GripHorizontal className="w-4 h-4" />
-            <span>Step Reveal Curtain ({Math.round(screenShade.coverage)}%)</span>
+            <GripHorizontal className="w-4 h-4 shrink-0" />
+            <span className="truncate">Reveal Curtain ({Math.round(screenShade.coverage)}%)</span>
             <button
               type="button"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={() => updateScreenShade({ active: false })}
-              className="ml-1 p-0.5 rounded hover:bg-blue-800"
+              aria-label="Close Reveal Curtain"
+              className="ml-0.5 p-0.5 rounded-full hover:bg-black/20"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
-          <div className="flex-1 flex items-center justify-center text-slate-400 text-xs select-none">
-            Drag the top handle down to reveal solution steps progressively
+          <div className="flex-1 px-4 text-center flex items-center justify-center text-slate-400 text-xs select-none">
+            Drag handle down to reveal solution steps progressively
           </div>
         </div>
       )}

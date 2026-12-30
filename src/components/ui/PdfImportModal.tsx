@@ -3,11 +3,9 @@
 import React, { useEffect, useState } from "react";
 import {
   CheckSquare,
-  FileText,
   Layers,
   Loader2,
   RefreshCw,
-  Upload,
   X,
 } from "lucide-react";
 import {
@@ -16,6 +14,7 @@ import {
   PdfPagePreview,
 } from "@/engine/pdfImporter";
 import { useBoardStore } from "@/store/useBoardStore";
+import { NewSlide3DIcon, Pdf3DIcon } from "./TactileIcons";
 
 interface PdfImportModalProps {
   open: boolean;
@@ -117,16 +116,16 @@ export const PdfImportModal: React.FC<PdfImportModalProps> = ({
         }
       }}
     >
-      <div className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden flex flex-col max-h-[88dvh] text-slate-900">
-        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-          <div className="flex items-center gap-2 font-semibold text-sm">
-            <FileText className="w-4 h-4 text-amber-500" />
+      <div className="w-full max-w-2xl rounded-3xl border studio-glass-light overflow-hidden flex flex-col max-h-[88dvh]">
+        <div className="px-5 py-4 border-b border-slate-200/80 flex items-center justify-between">
+          <div className="flex items-center gap-2.5 font-bold text-sm tracking-tight">
+            <Pdf3DIcon className="w-6 h-6" />
             Import PDF as Individual Slide Pages
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg hover:bg-slate-100 text-slate-500"
+            className="p-1.5 rounded-xl hover:bg-slate-200/60 text-slate-500 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -134,9 +133,9 @@ export const PdfImportModal: React.FC<PdfImportModalProps> = ({
 
         <div className="p-5 overflow-y-auto flex-1 space-y-4">
           {!file && (
-            <label className="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 hover:border-[#0F5C3A] rounded-2xl p-10 cursor-pointer transition-colors bg-slate-50/70">
-              <Upload className="w-8 h-8 text-[#0F5C3A] mb-2" />
-              <span className="text-sm font-semibold text-slate-700">
+            <label className="group flex flex-col items-center justify-center border-2 border-dashed border-slate-300/90 hover:border-[#0F5C3A] rounded-2xl p-10 cursor-pointer transition-all bg-white/70 hover:bg-[#E6F4ED]/35">
+              <NewSlide3DIcon className="w-12 h-12 mb-3" />
+              <span className="text-sm font-bold text-slate-800">
                 Choose or drop a PDF file to import as slides
               </span>
               <span className="text-xs text-slate-500 mt-1">
@@ -260,11 +259,11 @@ export const PdfImportModal: React.FC<PdfImportModalProps> = ({
           )}
         </div>
 
-        <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+        <div className="px-5 py-3.5 border-t border-slate-200/80 bg-slate-50/60 flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-medium"
+            className="px-4 py-2 rounded-xl border border-slate-300/80 bg-white hover:bg-slate-100 text-xs font-semibold transition-colors"
           >
             Cancel
           </button>
@@ -272,7 +271,7 @@ export const PdfImportModal: React.FC<PdfImportModalProps> = ({
             type="button"
             disabled={importing || selectedPages.size === 0}
             onClick={handleImport}
-            className="px-4 py-1.5 rounded-xl bg-[#0F5C3A] hover:bg-[#0B472C] disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+            className="px-4 py-2 rounded-xl bg-gradient-to-b from-[#137249] to-[#0B472C] hover:from-[#168253] hover:to-[#0F5C3A] disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition-all"
           >
             {importing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
             Import {selectedPages.size > 0 ? `(${selectedPages.size})` : ""} Slides

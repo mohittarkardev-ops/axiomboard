@@ -1,8 +1,6 @@
 import katex from "katex";
-import getStroke from "perfect-freehand";
 import { getRotatedBoundingBox } from "./geometry";
 import { renderScene } from "./renderer/canvasRenderer";
-import { getSvgPathFromStroke } from "./renderer/strokeRenderer";
 import {
   BoardDocument,
   BoardElement,
@@ -81,33 +79,57 @@ function wrapRotation(el: BoardElement, inner: string): string {
   return `<g transform="rotate(${deg.toFixed(2)} ${cx.toFixed(2)} ${cy.toFixed(2)})">${inner}</g>`;
 }
 
+function buildSvgCenterlinePath(el: StrokeElement): string {
+  const pts = el.points;
+  if (pts.length === 0) return "";
+  const first = pts[0];
+  const x0 = (el.x + first.x).toFixed(2);
+  const y0 = (el.y + first.y).toFixed(2);
+  if (pts.length === 1) return `M ${x0} ${y0}`;
+
+  if (pts.length === 2) {
+    const x1 = (el.x + pts[1].x).toFixed(2);
+    const y1 = (el.y + pts[1].y).toFixed(2);
+    return `M ${x0} ${y0} L ${x1} ${y1}`;
+  }
+
+  const parts: string[] = [`M ${x0} ${y0}`];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const curr = pts[i];
+    const next = pts[i + 1];
+    const cx = el.x + curr.x;
+    const cy = el.y + curr.y;
+    const mx = (cx + el.x + next.x) * 0.5;
+    const my = (cy + el.y + next.y) * 0.5;
+    parts.push(`Q ${cx.toFixed(2)} ${cy.toFixed(2)} ${mx.toFixed(2)} ${my.toFixed(2)}`);
+  }
+  const last = pts[pts.length - 1];
+  parts.push(`L ${(el.x + last.x).toFixed(2)} ${(el.y + last.y).toFixed(2)}`);
+  return parts.join(" ");
+}
+
 function renderStrokeSvg(el: StrokeElement): string {
   if (el.points.length === 0) return "";
-  const inputPoints = el.points.map((p) => [
-    el.x + p.x,
-    el.y + p.y,
-    p.pressure ?? 0.5,
-  ]);
-  const hasRealPressure = el.points.some(
-    (p) => p.pressure !== undefined && p.pressure !== 0.5 && p.pressure > 0
-  );
-  const outlinePoints = getStroke(inputPoints, {
-    size: el.isHighlighter ? el.strokeWidth * 4.5 : el.strokeWidth * 2.2,
-    thinning: el.isHighlighter ? 0 : 0.48,
-    smoothing: 0.55,
-    streamline: 0.48,
-    simulatePressure: !hasRealPressure && !el.isHighlighter,
-    start: { taper: 0, cap: true },
-    end: { taper: 0, cap: true },
-  });
-  const d = getSvgPathFromStroke(outlinePoints);
-  if (!d) return "";
+  const baseWidth = el.isHighlighter ? el.strokeWidth * 4.5 : el.strokeWidth * 1.8;
   const opacity = el.isHighlighter
     ? Math.min(0.4, el.opacity * 0.42)
     : el.opacity;
+  const color = escapeXml(el.strokeColor);
+
+  if (el.points.length === 1) {
+    const cx = (el.x + el.points[0].x).toFixed(2);
+    const cy = (el.y + el.points[0].y).toFixed(2);
+    return wrapRotation(
+      el,
+      `<circle cx="${cx}" cy="${cy}" r="${(baseWidth * 0.5).toFixed(2)}" fill="${color}" opacity="${opacity}" />`
+    );
+  }
+
+  const d = buildSvgCenterlinePath(el);
+  if (!d) return "";
   return wrapRotation(
     el,
-    `<path d="${d}" fill="${escapeXml(el.strokeColor)}" opacity="${opacity}" />`
+    `<path d="${d}" fill="none" stroke="${color}" stroke-width="${baseWidth.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" opacity="${opacity}" />`
   );
 }
 
@@ -271,6 +293,8 @@ function renderTextSvg(el: TextElement): string {
         : el.fontFamily === "hand"
           ? "cursive"
           : "Inter, system-ui, sans-serif";
+  const padX = 8;
+  const padY = 6;
   const anchor =
     el.textAlign === "center"
       ? "middle"
@@ -281,19 +305,23 @@ function renderTextSvg(el: TextElement): string {
     el.textAlign === "center"
       ? el.x + el.width / 2
       : el.textAlign === "right"
-        ? el.x + el.width
-        : el.x;
+        ? el.x + el.width - padX
+        : el.x + padX;
   const lineH = el.fontSize * 1.32;
   const lines = el.text
     .split("\n")
     .map(
       (line, i) =>
-        `<tspan x="${anchorX.toFixed(1)}" y="${(el.y + el.fontSize + i * lineH).toFixed(1)}">${escapeXml(line)}</tspan>`
+        `<tspan x="${anchorX.toFixed(1)}" y="${(el.y + padY + el.fontSize + i * lineH).toFixed(1)}">${escapeXml(line)}</tspan>`
     )
     .join("");
+  const bgRect =
+    el.fillColor && el.fillColor !== "transparent"
+      ? `<rect x="${el.x.toFixed(1)}" y="${el.y.toFixed(1)}" width="${el.width.toFixed(1)}" height="${el.height.toFixed(1)}" rx="8" fill="${escapeXml(el.fillColor)}" opacity="${el.opacity}" />`
+      : "";
   return wrapRotation(
     el,
-    `<text fill="${escapeXml(el.strokeColor)}" font-size="${el.fontSize}" font-family="${family}" text-anchor="${anchor}" opacity="${el.opacity}">${lines}</text>`
+    `${bgRect}<text fill="${escapeXml(el.strokeColor)}" font-size="${el.fontSize}" font-family="${family}" text-anchor="${anchor}" opacity="${el.opacity}">${lines}</text>`
   );
 }
 

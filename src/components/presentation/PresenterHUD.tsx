@@ -6,11 +6,13 @@ import {
   ChevronRight,
   Clock,
   LogOut,
-  MousePointer,
-  Pen,
-  Sparkles,
 } from "lucide-react";
 import { useBoardStore } from "@/store/useBoardStore";
+import {
+  LaserToolIcon,
+  PenToolIcon,
+  SelectToolIcon,
+} from "@/components/ui/TactileIcons";
 
 export const PresenterHUD: React.FC = () => {
   const {
@@ -70,7 +72,7 @@ export const PresenterHUD: React.FC = () => {
   const secs = String(elapsedSec % 60).padStart(2, "0");
 
   return (
-    <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-slate-900/95 backdrop-blur-md text-white shadow-2xl border border-slate-700">
+    <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-3.5 py-2 rounded-2xl studio-glass-dark border text-white">
       <button
         type="button"
         disabled={currentSlideIndex <= 1}
@@ -117,35 +119,35 @@ export const PresenterHUD: React.FC = () => {
       <button
         type="button"
         onClick={() => setActiveTool("laser")}
-        className={`px-2 py-1 rounded-lg text-xs inline-flex items-center gap-1 ${
+        className={`px-2 py-1 rounded-xl text-xs inline-flex items-center gap-1.5 font-medium transition-all ${
           activeTool === "laser"
-            ? "bg-red-500/25 text-red-300 border border-red-500/50"
+            ? "bg-red-500/25 text-red-200 ring-1 ring-red-400/60"
             : "hover:bg-slate-800 text-slate-300"
         }`}
       >
-        <Sparkles className="w-3.5 h-3.5" /> Laser
+        <LaserToolIcon className="w-4 h-4" active={activeTool === "laser"} /> Laser
       </button>
       <button
         type="button"
         onClick={() => setActiveTool("pen")}
-        className={`px-2 py-1 rounded-lg text-xs inline-flex items-center gap-1 ${
+        className={`px-2 py-1 rounded-xl text-xs inline-flex items-center gap-1.5 font-medium transition-all ${
           activeTool === "pen"
-            ? "bg-[#0F5C3A] text-white border border-emerald-500/50"
+            ? "bg-[#0F5C3A] text-white ring-1 ring-emerald-400/60"
             : "hover:bg-slate-800 text-slate-300"
         }`}
       >
-        <Pen className="w-3.5 h-3.5" /> Annotate
+        <PenToolIcon className="w-4 h-4" active={activeTool === "pen"} /> Annotate
       </button>
       <button
         type="button"
         onClick={() => setActiveTool("select")}
-        className={`px-2 py-1 rounded-lg text-xs inline-flex items-center gap-1 ${
+        className={`px-2 py-1 rounded-xl text-xs inline-flex items-center gap-1.5 font-medium transition-all ${
           activeTool === "select"
-            ? "bg-slate-700 text-white"
+            ? "bg-slate-700 text-white ring-1 ring-slate-500"
             : "hover:bg-slate-800 text-slate-300"
         }`}
       >
-        <MousePointer className="w-3.5 h-3.5" /> Select
+        <SelectToolIcon className="w-4 h-4" active={activeTool === "select"} /> Select
       </button>
 
       <div className="h-5 w-px bg-slate-700 mx-1" />

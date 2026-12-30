@@ -14,15 +14,31 @@ import { renderBackground } from "./background";
 import { renderLineElement, renderShapeElement } from "./shapeRenderer";
 import { renderStrokeElement } from "./strokeRenderer";
 
-const imageCache = new Map<string, HTMLImageElement>();
+export type CachedImageSource = HTMLImageElement | HTMLCanvasElement;
+
+const imageCache = new Map<string, CachedImageSource>();
+
+export function primeCachedImageSource(
+  src: string,
+  source: CachedImageSource
+): void {
+  imageCache.set(src, source);
+}
 
 export function getCachedImage(
   src: string,
   onLoad?: () => void
-): HTMLImageElement | null {
+): CachedImageSource | null {
   const existing = imageCache.get(src);
   if (existing) {
-    return existing.complete && existing.naturalWidth > 0 ? existing : null;
+    if (typeof HTMLCanvasElement !== "undefined" && existing instanceof HTMLCanvasElement) {
+      return existing;
+    }
+    return existing instanceof HTMLImageElement &&
+      existing.complete &&
+      existing.naturalWidth > 0
+      ? existing
+      : null;
   }
   if (typeof Image === "undefined") return null;
   const img = new Image();
@@ -34,14 +50,46 @@ export function getCachedImage(
   return null;
 }
 
-function getFontString(el: TextElement): string {
+export function getTextFontString(
+  fontSize: number,
+  fontFamily: TextElement["fontFamily"]
+): string {
   const familyMap: Record<TextElement["fontFamily"], string> = {
     sans: "Inter, system-ui, sans-serif",
-    hand: "var(--font-caveat), 'Caveat', cursive",
-    mono: "var(--font-jetbrains), 'JetBrains Mono', monospace",
+    hand: "'Caveat', 'Comic Sans MS', cursive",
+    mono: "'JetBrains Mono', ui-monospace, monospace",
     serif: "Georgia, 'Times New Roman', serif",
   };
-  return `${el.fontSize}px ${familyMap[el.fontFamily]}`;
+  return `${fontSize}px ${familyMap[fontFamily]}`;
+}
+
+export function wrapTextLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxTextWidth: number
+): string[] {
+  const rawLines = text.split("\n");
+  if (maxTextWidth <= 20) return rawLines;
+  const wrapped: string[] = [];
+  for (const para of rawLines) {
+    if (para.length === 0) {
+      wrapped.push("");
+      continue;
+    }
+    const words = para.split(" ");
+    let current = "";
+    for (const word of words) {
+      const candidate = current ? `${current} ${word}` : word;
+      if (ctx.measureText(candidate).width <= maxTextWidth || !current) {
+        current = candidate;
+      } else {
+        wrapped.push(current);
+        current = word;
+      }
+    }
+    if (current) wrapped.push(current);
+  }
+  return wrapped.length > 0 ? wrapped : [""];
 }
 
 export function renderTextElement(
@@ -57,22 +105,32 @@ export function renderTextElement(
     ctx.translate(-cx, -cy);
   }
   ctx.globalAlpha = el.opacity;
+
+  if (el.fillColor && el.fillColor !== "transparent") {
+    ctx.fillStyle = el.fillColor;
+    ctx.beginPath();
+    ctx.roundRect(el.x, el.y, el.width, el.height, 8);
+    ctx.fill();
+  }
+
+  const padX = 8;
+  const padY = 6;
   ctx.fillStyle = el.strokeColor;
-  ctx.font = getFontString(el);
+  ctx.font = getTextFontString(el.fontSize, el.fontFamily);
   ctx.textBaseline = "top";
   ctx.textAlign = el.textAlign;
 
-  const lines = el.text.split("\n");
+  const lines = wrapTextLines(ctx, el.text, Math.max(40, el.width - padX * 2));
   const lineHeight = el.fontSize * 1.32;
   const anchorX =
     el.textAlign === "center"
       ? el.x + el.width / 2
       : el.textAlign === "right"
-        ? el.x + el.width
-        : el.x;
+        ? el.x + el.width - padX
+        : el.x + padX;
 
   lines.forEach((line, idx) => {
-    ctx.fillText(line, anchorX, el.y + idx * lineHeight);
+    ctx.fillText(line, anchorX, el.y + padY + idx * lineHeight);
   });
 
   ctx.restore();
@@ -184,20 +242,23 @@ export function renderScene(
     ? [...doc.elements, previewElement]
     : doc.elements;
 
-  // Render Images / PDF pages first so ink/annotations sit on top
+  // Render background Images / PDF pages first, then flood fills and vector elements in z-order
   for (const el of allElements) {
-    if (el.type !== "image") continue;
+    if (el.type !== "image" || el.isFillRegion) continue;
     if (!boxesIntersect(getRotatedBoundingBox(el), visibleWorldBox)) continue;
     renderImageElement(ctx, el, onImageLoad);
   }
 
-  // Render all vector shapes, lines, strokes, text
+  // Render fill regions & all vector shapes, lines, strokes, text in doc z-order
   for (const el of allElements) {
-    if (el.type === "image") continue;
+    if (el.type === "image" && !el.isFillRegion) continue;
     if (el.id === editingElementId) continue;
     if (!boxesIntersect(getRotatedBoundingBox(el), visibleWorldBox)) continue;
 
     switch (el.type) {
+      case "image":
+        renderImageElement(ctx, el, onImageLoad);
+        break;
       case "stroke":
         renderStrokeElement(ctx, el);
         break;

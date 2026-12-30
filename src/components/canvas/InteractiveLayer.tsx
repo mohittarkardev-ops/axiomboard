@@ -13,6 +13,7 @@ import {
   getSelectionBounds,
 } from "@/engine/geometry";
 import { getElementHandleMode } from "@/engine/shapeSpecs";
+import { getTextFontString, wrapTextLines } from "@/engine/renderer/canvasRenderer";
 import { useBoardStore } from "@/store/useBoardStore";
 import { LatexElementView } from "@/components/math/LatexElementView";
 import { ResizeHandleKind, SelectionHandles } from "./SelectionHandles";
@@ -30,10 +31,13 @@ export const InteractiveLayer: React.FC<InteractiveLayerProps> = ({
 }) => {
   const {
     doc,
+    activeTool,
     selectedIds,
     editingElementId,
     setEditingElementId,
+    setSelectedIds,
     updateElement,
+    setElementsDirect,
     commitElementsSnapshot,
   } = useBoardStore();
 
@@ -44,6 +48,7 @@ export const InteractiveLayer: React.FC<InteractiveLayerProps> = ({
   const selectionBounds = getSelectionBounds(selectedElements);
   const singleSelected =
     selectedElements.length === 1 ? selectedElements[0] : null;
+  const hasAspectLock = selectedElements.some((el) => Boolean(el.lockAspect));
 
   const editingTextEl =
     editingElementId &&
@@ -97,8 +102,19 @@ export const InteractiveLayer: React.FC<InteractiveLayerProps> = ({
         {/* Inline Textarea Editor for active TextElement */}
         {editingTextEl && (
           <InlineTextEditor
+            key={editingTextEl.id}
             element={editingTextEl}
+            isDarkTheme={isDarkTheme}
             onCommit={(nextText, width, height) => {
+              const trimmed = nextText.trim();
+              if (!trimmed) {
+                setElementsDirect(
+                  doc.elements.filter((el) => el.id !== editingTextEl.id)
+                );
+                setSelectedIds([]);
+                setEditingElementId(null);
+                return;
+              }
               const prev = doc.elements;
               updateElement(editingTextEl.id, (curr) =>
                 curr.type === "text"
@@ -127,17 +143,21 @@ export const InteractiveLayer: React.FC<InteractiveLayerProps> = ({
         <g
           transform={`translate(${viewport.x}, ${viewport.y}) scale(${viewport.zoom})`}
         >
-          {selectionBounds && !editingElementId && (
+          {activeTool === "select" && selectionBounds && !editingElementId && (
             <SelectionHandles
               bounds={
                 singleSelected ? getElementBounds(singleSelected) : selectionBounds
               }
               rotation={singleSelected ? singleSelected.rotation : 0}
               zoom={viewport.zoom}
-              showRotate={Boolean(singleSelected)}
+              showRotate={true}
               showOrbit3D={singleSelected?.type === "model3d"}
               handleMode={
-                singleSelected ? getElementHandleMode(singleSelected) : "all"
+                hasAspectLock
+                  ? "corner"
+                  : singleSelected
+                    ? getElementHandleMode(singleSelected)
+                    : "all"
               }
               onStartHandle={onStartHandle}
             />
@@ -161,25 +181,73 @@ export const InteractiveLayer: React.FC<InteractiveLayerProps> = ({
   );
 };
 
+function measureTextBlock(
+  text: string,
+  fontSize: number,
+  fontFamily: TextElement["fontFamily"],
+  boxWidth: number
+): { width: number; height: number } {
+  const padX = 8;
+  const padY = 6;
+  const lineHeight = fontSize * 1.32;
+  if (typeof document === "undefined") {
+    const lines = (text || " ").split("\n");
+    return {
+      width: Math.max(boxWidth, 120),
+      height: Math.max(fontSize + padY * 2, lines.length * lineHeight + padY * 2),
+    };
+  }
+  const c = document.createElement("canvas");
+  const ctx = c.getContext("2d");
+  if (!ctx) {
+    return { width: Math.max(boxWidth, 120), height: Math.max(40, lineHeight + padY * 2) };
+  }
+  ctx.font = getTextFontString(fontSize, fontFamily);
+  const maxNatural = Math.max(
+    boxWidth,
+    ...text.split("\n").map((line) => ctx.measureText(line).width + padX * 2 + 12)
+  );
+  const targetWidth = Math.min(Math.max(120, maxNatural), Math.max(boxWidth, 680));
+  const wrapped = wrapTextLines(ctx, text || " ", targetWidth - padX * 2);
+  return {
+    width: Math.ceil(targetWidth),
+    height: Math.ceil(Math.max(fontSize * 1.4 + padY * 2, wrapped.length * lineHeight + padY * 2)),
+  };
+}
+
 const InlineTextEditor: React.FC<{
   element: TextElement;
+  isDarkTheme: boolean;
   onCommit: (text: string, width: number, height: number) => void;
-}> = ({ element, onCommit }) => {
+}> = ({ element, isDarkTheme, onCommit }) => {
   const [value, setValue] = useState(element.text);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const valueRef = useRef(value);
+  valueRef.current = value;
 
   useEffect(() => {
-    setTimeout(() => {
-      ref.current?.focus();
-      ref.current?.select();
-    }, 10);
-  }, []);
+    const el = ref.current;
+    if (!el) return;
+    el.focus();
+    const len = el.value.length;
+    el.setSelectionRange(len, len);
+  }, [element.id]);
+
+  const dims = measureTextBlock(
+    value,
+    element.fontSize,
+    element.fontFamily,
+    element.width
+  );
 
   const commit = () => {
-    const el = ref.current;
-    const w = el ? Math.max(120, el.scrollWidth + 16) : element.width;
-    const h = el ? Math.max(40, el.scrollHeight + 8) : element.height;
-    onCommit(value, w, h);
+    const finalDims = measureTextBlock(
+      valueRef.current,
+      element.fontSize,
+      element.fontFamily,
+      element.width
+    );
+    onCommit(valueRef.current, finalDims.width, finalDims.height);
   };
 
   const fontFamilyClass =
@@ -195,6 +263,7 @@ const InlineTextEditor: React.FC<{
     <textarea
       ref={ref}
       value={value}
+      placeholder="Type notes..."
       onChange={(e) => setValue(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
@@ -208,16 +277,23 @@ const InlineTextEditor: React.FC<{
         position: "absolute",
         left: element.x,
         top: element.y,
-        minWidth: Math.max(140, element.width),
-        minHeight: Math.max(42, element.height),
+        width: dims.width,
+        height: dims.height,
+        padding: "6px 8px",
         fontSize: `${element.fontSize}px`,
         lineHeight: 1.32,
         color: element.strokeColor,
+        backgroundColor:
+          element.fillColor && element.fillColor !== "transparent"
+            ? element.fillColor
+            : isDarkTheme
+              ? "rgba(15, 23, 42, 0.35)"
+              : "rgba(255, 255, 255, 0.72)",
         textAlign: element.textAlign,
         transform: `rotate(${element.rotation}rad)`,
         pointerEvents: "auto",
       }}
-      className={`bg-transparent border border-blue-500/70 rounded px-1 outline-none resize-none overflow-hidden ${fontFamilyClass}`}
+      className={`rounded-lg border-2 border-[#0F5C3A]/80 shadow-md outline-none resize-none overflow-hidden placeholder:opacity-45 ${fontFamilyClass}`}
     />
   );
 };

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Inter, Caveat, JetBrains_Mono } from "next/font/google";
+import { VersionGuard } from "@/components/ui/VersionGuard";
 import "katex/dist/katex.min.css";
 import "./globals.css";
 
@@ -35,6 +36,7 @@ export default function RootLayout({
       className={`${inter.variable} ${caveat.variable} ${jetbrains.variable}`}
     >
       <body className="font-sans antialiased overflow-hidden bg-slate-50 text-slate-900">
+        <VersionGuard />
         {children}
       </body>
     </html>

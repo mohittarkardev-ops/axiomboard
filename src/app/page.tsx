@@ -111,13 +111,13 @@ export default function HomePage() {
           />
 
           <SlideSidebar />
-          <PropertyInspector />
 
-          <div className="pointer-events-none fixed bottom-2 sm:bottom-3 inset-x-2 sm:inset-x-3 z-30 flex flex-wrap items-center justify-center gap-1.5 lg:flex-nowrap lg:justify-between lg:gap-2">
-            <div className="order-1 lg:order-1 pointer-events-none">
+          <div className="pointer-events-none fixed bottom-2 sm:bottom-3 inset-x-2 sm:inset-x-3 z-30 flex items-end justify-center xl:justify-between xl:gap-2">
+            <div className="fixed top-[60px] sm:top-[68px] left-2 sm:left-3 z-25 xl:static xl:order-1 xl:shrink-0 pointer-events-none">
               <BottomControls />
             </div>
-            <div className="order-3 lg:order-2 basis-full lg:basis-auto flex justify-center pointer-events-none">
+            <div className="max-w-full min-w-0 flex-1 xl:order-2 flex flex-col items-center gap-1.5 sm:gap-2 pointer-events-none">
+              <PropertyInspector />
               <TopToolbar
                 renderBottomDockOnly
                 onOpenBoards={() => setBoardsOpen(true)}
@@ -127,7 +127,7 @@ export default function HomePage() {
                 }}
               />
             </div>
-            <div className="order-2 lg:order-3 pointer-events-none">
+            <div className="fixed top-[60px] sm:top-[68px] right-2 sm:right-3 z-25 xl:static xl:order-3 xl:shrink-0 pointer-events-none">
               <MathToolkitDock />
             </div>
           </div>

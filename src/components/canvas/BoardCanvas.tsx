@@ -12,6 +12,7 @@ import {
   StrokePoint,
   TextElement,
 } from "@/engine/types";
+import { hitTestFillPixel, performFloodFill } from "@/engine/floodFill";
 import { createModel3DElement } from "@/engine/math3d/solid3dEngine";
 import { syncModel3DBounds } from "@/engine/math3d/threeRenderer";
 import {
@@ -25,6 +26,7 @@ import {
   hitTestElement,
   normalizeStrokeBounds,
   randomSeed,
+  rotatePoint,
   screenToWorld,
   snapAngle,
   snapPointToRuler,
@@ -44,6 +46,17 @@ import {
   LaserPoint,
 } from "./LaserAndAttentionOverlay";
 import { ResizeHandleKind } from "./SelectionHandles";
+
+function hitTestBoardElement(
+  el: BoardElement,
+  worldPoint: Point,
+  zoom: number
+): boolean {
+  if (el.type === "image" && el.isFillRegion) {
+    return hitTestFillPixel(el, worldPoint);
+  }
+  return hitTestElement(el, worldPoint, zoom);
+}
 
 function safeSetPointerCapture(
   el: Element | null | undefined,
@@ -125,21 +138,27 @@ function scaleElementAroundAnchor(
     };
   }
   if (orig.type === "line") {
+    const lx = orig.lockAspect ? clampedScale : actualScaleX;
+    const ly = orig.lockAspect ? clampedScale : actualScaleY;
     return {
       ...orig,
-      x: nextX,
-      y: nextY,
-      width: nextW,
-      height: nextH,
+      x: orig.lockAspect
+        ? anchorWorld.x + (orig.x - anchorWorld.x) * clampedScale + shiftWorld.x
+        : nextX,
+      y: orig.lockAspect
+        ? anchorWorld.y + (orig.y - anchorWorld.y) * clampedScale + shiftWorld.y
+        : nextY,
+      width: orig.lockAspect ? Math.max(4, orig.width * clampedScale) : nextW,
+      height: orig.lockAspect ? Math.max(4, orig.height * clampedScale) : nextH,
       points: [
-        { x: orig.points[0].x * actualScaleX, y: orig.points[0].y * actualScaleY },
-        { x: orig.points[1].x * actualScaleX, y: orig.points[1].y * actualScaleY },
+        { x: orig.points[0].x * lx, y: orig.points[0].y * ly },
+        { x: orig.points[1].x * lx, y: orig.points[1].y * ly },
       ],
       ...(orig.curveControl
         ? {
             curveControl: {
-              x: orig.curveControl.x * actualScaleX,
-              y: orig.curveControl.y * actualScaleY,
+              x: orig.curveControl.x * lx,
+              y: orig.curveControl.y * ly,
             },
           }
         : {}),
@@ -179,9 +198,22 @@ type InteractionMode =
       snapshotBefore: BoardElement[];
       origSelected: Map<string, BoardElement>;
     }
-  | { kind: "draw-stroke"; points: StrokePoint[]; isHighlighter: boolean }
+  | {
+      kind: "draw-stroke";
+      points: StrokePoint[];
+      isHighlighter: boolean;
+      strokeWidth: number;
+    }
   | { kind: "draw-line"; start: Point; current: Point; isArrow: boolean }
   | { kind: "draw-shape"; start: Point; current: Point; shiftKey: boolean }
+  | {
+      kind: "draw-text";
+      start: Point;
+      current: Point;
+      startClientX: number;
+      startClientY: number;
+      existingTextId?: string;
+    }
   | { kind: "marquee"; start: Point; current: Point }
   | {
       kind: "erase";
@@ -199,8 +231,7 @@ type InteractionMode =
   | {
       kind: "transform";
       handle: ResizeHandleKind;
-      elementId: string;
-      origEl: BoardElement;
+      origEls: Map<string, BoardElement>;
       origBounds: BoundingBox;
       snapshotBefore: BoardElement[];
       startWorld: Point;
@@ -255,6 +286,16 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
   const windowUpHandlerRef = useRef<(e: PointerEvent) => void>(() => {});
   const windowCancelHandlerRef = useRef<(e: PointerEvent) => void>(() => {});
 
+  const onWindowPointerMove = useCallback((ev: PointerEvent) => {
+    windowMoveHandlerRef.current(ev);
+  }, []);
+  const onWindowPointerUp = useCallback((ev: PointerEvent) => {
+    windowUpHandlerRef.current(ev);
+  }, []);
+  const onWindowPointerCancel = useCallback((ev: PointerEvent) => {
+    windowCancelHandlerRef.current(ev);
+  }, []);
+
   const getCanvasPoint = useCallback(
     (clientX: number, clientY: number): Point => {
       const canvas = canvasRef.current;
@@ -269,10 +310,10 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
   );
 
   const detachWindowDrag = useCallback(() => {
-    window.removeEventListener("pointermove", windowMoveHandlerRef.current);
-    window.removeEventListener("pointerup", windowUpHandlerRef.current);
-    window.removeEventListener("pointercancel", windowCancelHandlerRef.current);
-  }, []);
+    window.removeEventListener("pointermove", onWindowPointerMove);
+    window.removeEventListener("pointerup", onWindowPointerUp);
+    window.removeEventListener("pointercancel", onWindowPointerCancel);
+  }, [onWindowPointerMove, onWindowPointerUp, onWindowPointerCancel]);
 
   useEffect(() => {
     return () => {
@@ -479,10 +520,17 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     setSlidesSidebarOpen,
   ]);
 
+  const normalizeSamplePressure = (pointerType: string, rawPressure: number) => {
+    if (pointerType !== "pen") return 0.5;
+    return rawPressure > 0 ? Math.max(0.32, Math.min(0.95, rawPressure)) : 0.5;
+  };
+
   const buildStrokePreview = (
     points: StrokePoint[],
-    isHighlighter: boolean
+    isHighlighter: boolean,
+    strokeWidthOverride?: number
   ): StrokeElement => {
+    const liveOpts = useBoardStore.getState().toolOptions;
     const norm = normalizeStrokeBounds(points);
     const now = Date.now();
     return {
@@ -493,11 +541,11 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
       width: norm.width,
       height: norm.height,
       rotation: 0,
-      strokeColor: toolOptions.strokeColor,
+      strokeColor: liveOpts.strokeColor,
       fillColor: "transparent",
-      strokeWidth: toolOptions.strokeWidth,
-      opacity: toolOptions.opacity,
-      renderStyle: toolOptions.renderStyle,
+      strokeWidth: strokeWidthOverride ?? liveOpts.strokeWidth,
+      opacity: liveOpts.opacity,
+      renderStyle: liveOpts.renderStyle,
       locked: false,
       seed: 1,
       createdAt: now,
@@ -512,6 +560,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     end: Point,
     isArrow: boolean
   ): LineElement => {
+    const liveOpts = useBoardStore.getState().toolOptions;
     const minX = Math.min(start.x, end.x);
     const minY = Math.min(start.y, end.y);
     const now = Date.now();
@@ -523,11 +572,11 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
       width: Math.max(4, Math.abs(end.x - start.x)),
       height: Math.max(4, Math.abs(end.y - start.y)),
       rotation: 0,
-      strokeColor: toolOptions.strokeColor,
+      strokeColor: liveOpts.strokeColor,
       fillColor: "transparent",
-      strokeWidth: toolOptions.strokeWidth,
-      opacity: toolOptions.opacity,
-      renderStyle: toolOptions.renderStyle,
+      strokeWidth: liveOpts.strokeWidth,
+      opacity: liveOpts.opacity,
+      renderStyle: liveOpts.renderStyle,
       locked: false,
       seed: 1,
       createdAt: now,
@@ -538,7 +587,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
       ],
       startMarker: "none",
       endMarker: isArrow ? "arrow" : "none",
-      strokeDash: toolOptions.strokeDash,
+      strokeDash: liveOpts.strokeDash,
       showLength: ruler.visible,
     };
   };
@@ -548,8 +597,9 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     current: Point,
     shiftKey = false
   ): ShapeElement => {
+    const liveOpts = useBoardStore.getState().toolOptions;
     const { x, y, width, height } = constrainShapeDragBox(
-      toolOptions.shapeKind,
+      liveOpts.shapeKind,
       start,
       current,
       shiftKey
@@ -558,23 +608,23 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     return {
       id: "__preview__",
       type: "shape",
-      shapeKind: toolOptions.shapeKind,
+      shapeKind: liveOpts.shapeKind,
       x,
       y,
       width,
       height,
       rotation: 0,
-      strokeColor: toolOptions.strokeColor,
-      fillColor: toolOptions.fillColor,
-      strokeWidth: toolOptions.strokeWidth,
-      opacity: toolOptions.opacity,
-      renderStyle: toolOptions.renderStyle,
+      strokeColor: liveOpts.strokeColor,
+      fillColor: liveOpts.fillColor,
+      strokeWidth: liveOpts.strokeWidth,
+      opacity: liveOpts.opacity,
+      renderStyle: liveOpts.renderStyle,
       locked: false,
       seed: 7,
       createdAt: now,
       updatedAt: now,
-      strokeDash: toolOptions.strokeDash,
-      showAnnotations: toolOptions.showAnnotations,
+      strokeDash: liveOpts.strokeDash,
+      showAnnotations: liveOpts.showAnnotations,
     };
   };
 
@@ -587,9 +637,9 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     activePointerTypeRef.current = pointerType;
     safeSetPointerCapture(captureEl, pointerId);
     detachWindowDrag();
-    window.addEventListener("pointermove", windowMoveHandlerRef.current);
-    window.addEventListener("pointerup", windowUpHandlerRef.current);
-    window.addEventListener("pointercancel", windowCancelHandlerRef.current);
+    window.addEventListener("pointermove", onWindowPointerMove);
+    window.addEventListener("pointerup", onWindowPointerUp);
+    window.addEventListener("pointercancel", onWindowPointerCancel);
   };
 
   const startMoveSelected = (
@@ -660,21 +710,31 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     const worldPt = screenToWorld(screenPt, doc.viewport);
 
     let nextSelected = selectedIds;
+    const groupIds = el.groupId
+      ? doc.elements.filter((item) => item.groupId === el.groupId).map((item) => item.id)
+      : [el.id];
     if (e.shiftKey) {
-      nextSelected = selectedIds.includes(el.id)
-        ? selectedIds.filter((id) => id !== el.id)
-        : [...selectedIds, el.id];
+      const anyIn = groupIds.some((id) => selectedIds.includes(id));
+      nextSelected = anyIn
+        ? selectedIds.filter((id) => !groupIds.includes(id))
+        : [...new Set([...selectedIds, ...groupIds])];
     } else if (!selectedIds.includes(el.id)) {
-      nextSelected = [el.id];
+      nextSelected = groupIds;
     }
     setSelectedIds(nextSelected);
     startMoveSelected(e, nextSelected, worldPt, e.currentTarget);
   };
 
   const handleStartHandle = (e: React.PointerEvent, handle: ResizeHandleKind) => {
-    if (selectedIds.length !== 1) return;
-    const target = doc.elements.find((el) => el.id === selectedIds[0]);
-    if (!target || target.locked) return;
+    const targets = doc.elements.filter(
+      (el) => selectedIds.includes(el.id) && !el.locked
+    );
+    if (targets.length === 0) return;
+    const origBounds =
+      targets.length === 1
+        ? getElementBounds(targets[0])
+        : getSelectionBounds(targets);
+    if (!origBounds) return;
     e.stopPropagation();
     e.preventDefault();
     const screenPt = getCanvasPoint(e.clientX, e.clientY);
@@ -682,9 +742,8 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     interactionRef.current = {
       kind: "transform",
       handle,
-      elementId: target.id,
-      origEl: structuredClone(target),
-      origBounds: getElementBounds(target),
+      origEls: new Map(targets.map((t) => [t.id, structuredClone(t)])),
+      origBounds,
       snapshotBefore: doc.elements,
       startWorld: worldPt,
       startClientX: screenPt.x,
@@ -791,7 +850,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     const rawWorld = screenToWorld(screenPt, doc.viewport);
     if (useBoardStore.getState().slidesSidebarOpen) {
       const clickedEl = doc.elements.some((el) =>
-        hitTestElement(el, rawWorld, doc.viewport.zoom)
+        hitTestBoardElement(el, rawWorld, doc.viewport.zoom)
       );
       if (!clickedEl) {
         setSlidesSidebarOpen(false);
@@ -816,20 +875,34 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     }
 
     if (activeTool === "pen" || activeTool === "highlighter") {
+      const liveViewport = useBoardStore.getState().doc.viewport;
+      const startWorld = screenToWorld(screenPt, liveViewport);
       const { point: snapped } = snapPointToRuler(
-        rawWorld,
+        startWorld,
         ruler,
-        doc.viewport.zoom
+        liveViewport.zoom
+      );
+      const zoomFactor = Math.max(0.1, liveViewport.zoom);
+      const worldStrokeWidth = Math.max(
+        0.15,
+        Math.min(80, useBoardStore.getState().toolOptions.strokeWidth / zoomFactor)
       );
       const pts: StrokePoint[] = [
-        { x: snapped.x, y: snapped.y, pressure: e.pressure || 0.5 },
+        {
+          x: snapped.x,
+          y: snapped.y,
+          pressure: normalizeSamplePressure(e.pointerType, e.pressure),
+        },
       ];
       interactionRef.current = {
         kind: "draw-stroke",
         points: pts,
         isHighlighter: activeTool === "highlighter",
+        strokeWidth: worldStrokeWidth,
       };
-      setPreviewElement(buildStrokePreview(pts, activeTool === "highlighter"));
+      setPreviewElement(
+        buildStrokePreview(pts, activeTool === "highlighter", worldStrokeWidth)
+      );
       beginSinglePointerDrag(e.pointerId, e.pointerType, e.currentTarget);
       return;
     }
@@ -874,33 +947,21 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     }
 
     if (activeTool === "text") {
-      const now = Date.now();
-      const textEl: TextElement = {
-        id: generateId(),
-        type: "text",
-        x: rawWorld.x,
-        y: rawWorld.y - 14,
-        width: 180,
-        height: 44,
-        rotation: 0,
-        strokeColor: toolOptions.strokeColor,
-        fillColor: "transparent",
-        strokeWidth: 2,
-        opacity: toolOptions.opacity,
-        renderStyle: "precision",
-        locked: false,
-        seed: randomSeed(),
-        createdAt: now,
-        updatedAt: now,
-        text: "Type math notes...",
-        fontSize: toolOptions.fontSize,
-        fontFamily: toolOptions.fontFamily,
-        textAlign: "left",
+      const hitText = [...doc.elements]
+        .reverse()
+        .find(
+          (el): el is TextElement =>
+            el.type === "text" && hitTestElement(el, rawWorld, doc.viewport.zoom)
+        );
+      interactionRef.current = {
+        kind: "draw-text",
+        start: rawWorld,
+        current: rawWorld,
+        startClientX: screenPt.x,
+        startClientY: screenPt.y,
+        existingTextId: hitText?.id,
       };
-      addElement(textEl, true);
-      setSelectedIds([textEl.id]);
-      setEditingElementId(textEl.id);
-      setActiveTool("select");
+      beginSinglePointerDrag(e.pointerId, e.pointerType, e.currentTarget);
       return;
     }
 
@@ -923,7 +984,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
       const snapshotBefore = doc.elements;
       const hit = [...doc.elements]
         .reverse()
-        .find((el) => hitTestElement(el, rawWorld, doc.viewport.zoom));
+        .find((el) => hitTestBoardElement(el, rawWorld, doc.viewport.zoom));
       const erasedIds = new Set<string>();
       if (hit) {
         erasedIds.add(hit.id);
@@ -941,32 +1002,81 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     }
 
     if (activeTool === "fill") {
-      const hit = [...doc.elements]
-        .reverse()
-        .find((el) => hitTestElement(el, rawWorld, doc.viewport.zoom));
-      if (!hit) {
-        // Clicking blank canvas with nothing selectable switches back to Select tool
+      const baseCanvas = canvasRef.current;
+      const rect = baseCanvas?.getBoundingClientRect();
+      const vpW = Math.max(200, rect?.width || window.innerWidth);
+      const vpH = Math.max(200, rect?.height || window.innerHeight);
+      const fillRes = performFloodFill(
+        doc,
+        rawWorld,
+        toolOptions.bucketColor,
+        vpW,
+        vpH
+      );
+
+      if (fillRes.kind === "create-fill") {
+        const prev = doc.elements;
+        const replaceSet = new Set(fillRes.replaceIds);
+        const filtered = prev.filter((el) => !replaceSet.has(el.id));
+
+        // Insert right after any non-fill images, existing fills, or enclosing pre-filled shapes
+        // so outlines, pen ink, lines, and labels render cleanly on top.
+        let insertIdx = 0;
+        for (let i = 0; i < filtered.length; i++) {
+          const item = filtered[i];
+          const isPreFilledEnclosingShape =
+            item.type === "shape" &&
+            item.fillColor !== "transparent" &&
+            hitTestElement(item, rawWorld, doc.viewport.zoom);
+          if (item.type === "image" || isPreFilledEnclosingShape) {
+            insertIdx = i + 1;
+          }
+        }
+
+        const next = [
+          ...filtered.slice(0, insertIdx),
+          fillRes.element,
+          ...filtered.slice(insertIdx),
+        ];
+        setElementsDirect(next);
+        commitElementsSnapshot(prev);
         setSelectedIds([]);
-        setActiveTool("select");
         return;
       }
-      if (!hit.locked) {
+
+      if (fillRes.kind === "set-element-fill") {
         const prev = doc.elements;
-        // For 2D shapes, soften solid hex fill slightly unless user picked transparent/rgba;
-        // for 3D solids, apply vibrant color directly.
-        const fillVal =
-          hit.type === "shape" && toolOptions.bucketColor.startsWith("#")
-            ? `${toolOptions.bucketColor}38`
-            : toolOptions.bucketColor;
         setElementsDirect(
           doc.elements.map((el) =>
-            el.id === hit.id
-              ? { ...el, fillColor: fillVal, updatedAt: Date.now() }
+            el.id === fillRes.elementId
+              ? { ...el, fillColor: fillRes.fillColor, updatedAt: Date.now() }
               : el
           )
         );
         commitElementsSnapshot(prev);
-        setSelectedIds([hit.id]);
+        setSelectedIds([]);
+        return;
+      }
+
+      if (fillRes.kind === "remove-element") {
+        const prev = doc.elements;
+        setElementsDirect(doc.elements.filter((el) => el.id !== fillRes.elementId));
+        commitElementsSnapshot(prev);
+        setSelectedIds([]);
+        return;
+      }
+
+      if (fillRes.kind === "noop") {
+        return;
+      }
+
+      // Flood escaped into open canvas: if nothing selectable was clicked, switch back to Select
+      const hitAny = doc.elements.some((el) =>
+        hitTestBoardElement(el, rawWorld, doc.viewport.zoom)
+      );
+      if (!hitAny) {
+        setSelectedIds([]);
+        setActiveTool("select");
       }
       return;
     }
@@ -974,7 +1084,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     // SELECT TOOL
     const hit = [...doc.elements]
       .reverse()
-      .find((el) => hitTestElement(el, rawWorld, doc.viewport.zoom));
+      .find((el) => hitTestBoardElement(el, rawWorld, doc.viewport.zoom));
 
     if (hit) {
       if (
@@ -986,8 +1096,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
         interactionRef.current = {
           kind: "transform",
           handle: "orbit3d",
-          elementId: hit.id,
-          origEl: structuredClone(hit),
+          origEls: new Map([[hit.id, structuredClone(hit)]]),
           origBounds: getElementBounds(hit),
           snapshotBefore: doc.elements,
           startWorld: rawWorld,
@@ -998,12 +1107,18 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
         return;
       }
       let nextSelected = selectedIds;
+      const groupIds = hit.groupId
+        ? doc.elements
+            .filter((item) => item.groupId === hit.groupId)
+            .map((item) => item.id)
+        : [hit.id];
       if (e.shiftKey) {
-        nextSelected = selectedIds.includes(hit.id)
-          ? selectedIds.filter((id) => id !== hit.id)
-          : [...selectedIds, hit.id];
+        const anyIn = groupIds.some((id) => selectedIds.includes(id));
+        nextSelected = anyIn
+          ? selectedIds.filter((id) => !groupIds.includes(id))
+          : [...new Set([...selectedIds, ...groupIds])];
       } else if (!selectedIds.includes(hit.id)) {
-        nextSelected = [hit.id];
+        nextSelected = groupIds;
       }
       setSelectedIds(nextSelected);
       startMoveSelected(e, nextSelected, rawWorld, e.currentTarget);
@@ -1067,32 +1182,39 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
       return;
     }
 
-    const rawWorld = screenToWorld(screenPt, doc.viewport);
+    const liveViewport = useBoardStore.getState().doc.viewport;
+    const rawWorld = screenToWorld(screenPt, liveViewport);
 
     if (mode.kind === "draw-stroke") {
       const { point: snapped } = snapPointToRuler(
         rawWorld,
         ruler,
-        doc.viewport.zoom
+        liveViewport.zoom
       );
+      const sampleP = normalizeSamplePressure(e.pointerType, e.pressure);
       if (e.shiftKey && mode.points.length >= 1) {
         const first = mode.points[0];
         const nextPts = [
           first,
-          { x: snapped.x, y: snapped.y, pressure: e.pressure || 0.5 },
+          { x: snapped.x, y: snapped.y, pressure: sampleP },
         ];
         mode.points = nextPts;
-        setPreviewElement(buildStrokePreview(nextPts, mode.isHighlighter));
+        setPreviewElement(
+          buildStrokePreview(nextPts, mode.isHighlighter, mode.strokeWidth)
+        );
         return;
       }
+      const minSampleDist = 1.5 / Math.max(0.1, liveViewport.zoom);
       const last = mode.points[mode.points.length - 1];
-      if (!last || Math.hypot(snapped.x - last.x, snapped.y - last.y) >= 1.5) {
+      if (!last || Math.hypot(snapped.x - last.x, snapped.y - last.y) >= minSampleDist) {
         mode.points.push({
           x: snapped.x,
           y: snapped.y,
-          pressure: e.pressure || 0.5,
+          pressure: sampleP,
         });
-        setPreviewElement(buildStrokePreview(mode.points, mode.isHighlighter));
+        setPreviewElement(
+          buildStrokePreview(mode.points, mode.isHighlighter, mode.strokeWidth)
+        );
       }
       return;
     }
@@ -1135,10 +1257,35 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
       return;
     }
 
+    if (mode.kind === "draw-text") {
+      mode.current = rawWorld;
+      const distScreen = Math.hypot(
+        screenPt.x - mode.startClientX,
+        screenPt.y - mode.startClientY
+      );
+      if (distScreen > 12) {
+        const x = Math.min(mode.start.x, rawWorld.x);
+        const y = Math.min(mode.start.y, rawWorld.y);
+        const box = {
+          x,
+          y,
+          width: Math.max(120, Math.abs(rawWorld.x - mode.start.x)),
+          height: Math.max(40, Math.abs(rawWorld.y - mode.start.y)),
+          minX: x,
+          minY: y,
+          maxX: x + Math.max(120, Math.abs(rawWorld.x - mode.start.x)),
+          maxY: y + Math.max(40, Math.abs(rawWorld.y - mode.start.y)),
+        };
+        marqueeBoxRef.current = box;
+        setMarqueeBox(box);
+      }
+      return;
+    }
+
     if (mode.kind === "erase") {
       const hit = [...doc.elements]
         .reverse()
-        .find((el) => hitTestElement(el, rawWorld, doc.viewport.zoom));
+        .find((el) => hitTestBoardElement(el, rawWorld, doc.viewport.zoom));
       if (hit && !mode.erasedIds.has(hit.id)) {
         mode.erasedIds.add(hit.id);
         setElementsDirect(doc.elements.filter((el) => !mode.erasedIds.has(el.id)));
@@ -1192,18 +1339,21 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     }
 
     if (mode.kind === "transform") {
-      const { handle, elementId, origEl, origBounds } = mode;
-      if (handle === "orbit3d" && origEl.type === "model3d") {
+      const { handle, origEls, origBounds } = mode;
+      const singleOrig =
+        origEls.size === 1 ? Array.from(origEls.values())[0] : null;
+
+      if (handle === "orbit3d" && singleOrig?.type === "model3d") {
         const dx = screenPt.x - mode.startClientX;
         const dy = screenPt.y - mode.startClientY;
-        const nextYaw = origEl.yaw + dx * 0.014;
+        const nextYaw = singleOrig.yaw + dx * 0.014;
         const nextPitch = Math.max(
           -Math.PI / 2 + 0.05,
-          Math.min(Math.PI / 2 - 0.05, origEl.pitch + dy * 0.014)
+          Math.min(Math.PI / 2 - 0.05, singleOrig.pitch + dy * 0.014)
         );
         setElementsDirect(
           doc.elements.map((el) =>
-            el.id === elementId && el.type === "model3d"
+            el.id === singleOrig.id && el.type === "model3d"
               ? syncModel3DBounds({
                   ...el,
                   yaw: nextYaw,
@@ -1215,32 +1365,206 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
         );
         return;
       }
+
       if (handle === "rotate") {
-        const center = getElementCenter(origEl);
-        let angle =
-          Math.atan2(rawWorld.y - center.y, rawWorld.x - center.x) +
-          Math.PI / 2;
-        if (e.shiftKey) angle = snapAngle(angle, 15);
+        const center = {
+          x: (origBounds.minX + origBounds.maxX) / 2,
+          y: (origBounds.minY + origBounds.maxY) / 2,
+        };
+        if (singleOrig) {
+          let angle =
+            Math.atan2(rawWorld.y - center.y, rawWorld.x - center.x) +
+            Math.PI / 2;
+          if (e.shiftKey) angle = snapAngle(angle, 15);
+          setElementsDirect(
+            doc.elements.map((el) =>
+              el.id === singleOrig.id ? { ...el, rotation: angle } : el
+            )
+          );
+          return;
+        }
+        const startA = Math.atan2(
+          mode.startWorld.y - center.y,
+          mode.startWorld.x - center.x
+        );
+        const curA = Math.atan2(
+          rawWorld.y - center.y,
+          rawWorld.x - center.x
+        );
+        let deltaAngle = curA - startA;
+        if (e.shiftKey) deltaAngle = snapAngle(deltaAngle, 15);
         setElementsDirect(
-          doc.elements.map((el) =>
-            el.id === elementId ? { ...el, rotation: angle } : el
-          )
+          doc.elements.map((el) => {
+            const origEl = origEls.get(el.id);
+            if (!origEl) return el;
+            const origC = getElementCenter(origEl);
+            const nextC = rotatePoint(origC, center, deltaAngle);
+            return {
+              ...el,
+              x: nextC.x - origEl.width / 2,
+              y: nextC.y - origEl.height / 2,
+              rotation: origEl.rotation + deltaAngle,
+            };
+          })
         );
         return;
       }
 
+      const hasAspectLock = Array.from(origEls.values()).some((item) =>
+        Boolean(item.lockAspect)
+      );
+
       let left = origBounds.minX;
       let top = origBounds.minY;
-      let right = origBounds.maxX;
-      let bottom = origBounds.maxY;
+      let newW = origBounds.width;
+      let newH = origBounds.height;
 
-      if (handle.includes("w")) left = Math.min(right - 16, rawWorld.x);
-      if (handle.includes("e")) right = Math.max(left + 16, rawWorld.x);
-      if (handle.includes("n")) top = Math.min(bottom - 16, rawWorld.y);
-      if (handle.includes("s")) bottom = Math.max(top + 16, rawWorld.y);
+      if (hasAspectLock) {
+        const origAspect = Math.max(
+          0.05,
+          origBounds.width / Math.max(1, origBounds.height)
+        );
+        const boxed = resizeBoxWithAspect(
+          origBounds,
+          handle,
+          rawWorld,
+          origAspect,
+          24
+        );
+        left = boxed.left;
+        top = boxed.top;
+        newW = boxed.width;
+        newH = boxed.height;
+      } else {
+        const minBoxDim =
+          singleOrig && (singleOrig.type === "line" || singleOrig.type === "stroke")
+            ? 4
+            : 16;
 
-      const newW = Math.max(16, right - left);
-      const newH = Math.max(16, bottom - top);
+        let right = origBounds.maxX;
+        let bottom = origBounds.maxY;
+
+        if (handle.includes("w")) left = Math.min(right - minBoxDim, rawWorld.x);
+        if (handle.includes("e")) right = Math.max(left + minBoxDim, rawWorld.x);
+        if (handle.includes("n")) top = Math.min(bottom - minBoxDim, rawWorld.y);
+        if (handle.includes("s")) bottom = Math.max(top + minBoxDim, rawWorld.y);
+
+        newW = Math.max(minBoxDim, right - left);
+        newH = Math.max(minBoxDim, bottom - top);
+      }
+
+      // Multi-selection resize (e.g. protractor 2-ray angle or grouped objects)
+      if (!singleOrig) {
+        const rawSx = newW / Math.max(1, origBounds.width);
+        const rawSy = newH / Math.max(1, origBounds.height);
+        const sx = hasAspectLock ? rawSx : rawSx;
+        const sy = hasAspectLock ? rawSx : rawSy;
+        const isCorner =
+          handle === "nw" ||
+          handle === "ne" ||
+          handle === "se" ||
+          handle === "sw";
+        setElementsDirect(
+          doc.elements.map((el) => {
+            const origEl = origEls.get(el.id);
+            if (!origEl) return el;
+
+            if (origEl.type === "model3d") {
+              const origScale = origEl.userScale ?? 1;
+              const avgScale = (sx + sy) / 2;
+              const nextModel = syncModel3DBounds({
+                ...origEl,
+                userScale: Math.max(0.35, Math.min(3.5, origScale * avgScale)),
+              });
+              const origC = getElementCenter(origEl);
+              const nextCx = left + (origC.x - origBounds.minX) * sx;
+              const nextCy = top + (origC.y - origBounds.minY) * sy;
+              return {
+                ...nextModel,
+                x: nextCx - nextModel.width / 2,
+                y: nextCy - nextModel.height / 2,
+              };
+            }
+
+            const nextX = left + (origEl.x - origBounds.minX) * sx;
+            const nextY = top + (origEl.y - origBounds.minY) * sy;
+            const minEl =
+              origEl.type === "line" || origEl.type === "stroke" ? 2 : 12;
+            const nextW = Math.max(minEl, origEl.width * sx);
+            const nextH = Math.max(minEl, origEl.height * sy);
+            // When lockAspect is true (e.g. protractor angles), keep exact uniform ray vector scaling
+            // so thin horizontal/vertical rays never shift angle due to per-axis box clamping.
+            const elSx = hasAspectLock ? sx : nextW / Math.max(1, origEl.width);
+            const elSy = hasAspectLock ? sy : nextH / Math.max(1, origEl.height);
+
+            if (el.type === "stroke" && origEl.type === "stroke") {
+              return {
+                ...el,
+                x: nextX,
+                y: nextY,
+                width: nextW,
+                height: nextH,
+                points: origEl.points.map((p) => ({
+                  ...p,
+                  x: p.x * elSx,
+                  y: p.y * elSy,
+                })),
+              };
+            }
+            if (el.type === "line" && origEl.type === "line") {
+              return {
+                ...el,
+                x: nextX,
+                y: nextY,
+                width: nextW,
+                height: nextH,
+                points: [
+                  { x: origEl.points[0].x * elSx, y: origEl.points[0].y * elSy },
+                  { x: origEl.points[1].x * elSx, y: origEl.points[1].y * elSy },
+                ],
+                ...(origEl.curveControl
+                  ? {
+                      curveControl: {
+                        x: origEl.curveControl.x * elSx,
+                        y: origEl.curveControl.y * elSy,
+                      },
+                    }
+                  : {}),
+              };
+            }
+            if (
+              (el.type === "text" && origEl.type === "text") ||
+              (el.type === "latex" && origEl.type === "latex")
+            ) {
+              const nextFontSize = isCorner
+                ? Math.max(
+                    10,
+                    Math.min(120, Math.round(origEl.fontSize * ((sx + sy) / 2)))
+                  )
+                : el.fontSize;
+              return {
+                ...el,
+                x: nextX,
+                y: nextY,
+                width: nextW,
+                height: nextH,
+                fontSize: nextFontSize,
+              };
+            }
+            return {
+              ...el,
+              x: nextX,
+              y: nextY,
+              width: nextW,
+              height: nextH,
+            };
+          })
+        );
+        return;
+      }
+
+      const elementId = singleOrig.id;
+      const origEl = singleOrig;
 
       setElementsDirect(
         doc.elements.map((el) => {
@@ -1274,6 +1598,14 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
                 { x: origEl.points[0].x * sx, y: origEl.points[0].y * sy },
                 { x: origEl.points[1].x * sx, y: origEl.points[1].y * sy },
               ],
+              ...(origEl.curveControl
+                ? {
+                    curveControl: {
+                      x: origEl.curveControl.x * sx,
+                      y: origEl.curveControl.y * sy,
+                    },
+                  }
+                : {}),
             };
           }
           if (
@@ -1434,10 +1766,28 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     }
 
     if (mode.kind === "draw-stroke") {
+      if (!isCancel) {
+        const liveViewport = useBoardStore.getState().doc.viewport;
+        const rawWorld = screenToWorld(screenPt, liveViewport);
+        const { point: snapped } = snapPointToRuler(
+          rawWorld,
+          ruler,
+          liveViewport.zoom
+        );
+        const minEndDist = 0.5 / Math.max(0.1, liveViewport.zoom);
+        const last = mode.points[mode.points.length - 1];
+        if (!last || Math.hypot(snapped.x - last.x, snapped.y - last.y) >= minEndDist) {
+          mode.points.push({
+            x: snapped.x,
+            y: snapped.y,
+            pressure: last?.pressure ?? 0.5,
+          });
+        }
+      }
       setPreviewElement(null);
       if (mode.points.length >= 1) {
         const finalEl: StrokeElement = {
-          ...buildStrokePreview(mode.points, mode.isHighlighter),
+          ...buildStrokePreview([...mode.points], mode.isHighlighter, mode.strokeWidth),
           id: generateId(),
           seed: randomSeed(),
         };
@@ -1487,6 +1837,62 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
       return;
     }
 
+    if (mode.kind === "draw-text") {
+      marqueeBoxRef.current = null;
+      setMarqueeBox(null);
+      if (isCancel) return;
+      if (mode.existingTextId) {
+        setActiveTool("select");
+        setSelectedIds([mode.existingTextId]);
+        setEditingElementId(mode.existingTextId);
+        return;
+      }
+      const liveOpts = useBoardStore.getState().toolOptions;
+      const movedPx = Math.hypot(
+        screenPt.x - mode.startClientX,
+        screenPt.y - mode.startClientY
+      );
+      const boxW =
+        movedPx > 14
+          ? Math.max(140, Math.abs(mode.current.x - mode.start.x))
+          : Math.max(160, liveOpts.fontSize * 7);
+      const boxX =
+        movedPx > 14 ? Math.min(mode.start.x, mode.current.x) : mode.start.x;
+      const boxY =
+        movedPx > 14
+          ? Math.min(mode.start.y, mode.current.y)
+          : mode.start.y - liveOpts.fontSize * 0.7;
+      const now = Date.now();
+      const textEl: TextElement = {
+        id: generateId(),
+        type: "text",
+        x: boxX,
+        y: boxY,
+        width: boxW,
+        height: Math.max(38, liveOpts.fontSize * 1.6 + 12),
+        rotation: 0,
+        strokeColor: liveOpts.strokeColor,
+        fillColor:
+          liveOpts.fillColor !== "transparent" ? liveOpts.fillColor : "transparent",
+        strokeWidth: 2,
+        opacity: liveOpts.opacity,
+        renderStyle: "precision",
+        locked: false,
+        seed: randomSeed(),
+        createdAt: now,
+        updatedAt: now,
+        text: "",
+        fontSize: liveOpts.fontSize,
+        fontFamily: liveOpts.fontFamily,
+        textAlign: "left",
+      };
+      addElement(textEl, true);
+      setActiveTool("select");
+      setSelectedIds([textEl.id]);
+      setEditingElementId(textEl.id);
+      return;
+    }
+
     if (mode.kind === "erase") {
       if (mode.erasedIds.size > 0) {
         commitElementsSnapshot(mode.snapshotBefore);
@@ -1522,6 +1928,18 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
   };
 
   windowMoveHandlerRef.current = (ev: PointerEvent) => {
+    if (
+      interactionRef.current.kind === "draw-stroke" &&
+      typeof ev.getCoalescedEvents === "function"
+    ) {
+      const coalesced = ev.getCoalescedEvents();
+      if (coalesced.length > 0) {
+        for (const cev of coalesced) {
+          processSinglePointerMove(cev);
+        }
+        return;
+      }
+    }
     processSinglePointerMove(ev);
   };
   windowUpHandlerRef.current = (ev: PointerEvent) => {
@@ -1616,7 +2034,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({ onPdfFileDrop }) => {
     );
     if (useBoardStore.getState().slidesSidebarOpen) {
       const clickedEl = doc.elements.some((el) =>
-        hitTestElement(el, rawWorld, doc.viewport.zoom)
+        hitTestBoardElement(el, rawWorld, doc.viewport.zoom)
       );
       if (!clickedEl) {
         setSlidesSidebarOpen(false);
